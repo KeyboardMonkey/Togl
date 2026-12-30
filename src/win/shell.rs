@@ -1,0 +1,174 @@
+//! Taskbar, Explorer and desktop.
+
+use super::util::{reg_delete, reg_set_string, reg_string};
+use crate::tiles::State;
+use windows::core::{w, Interface, BSTR};
+use windows::Win32::Foundation::LPARAM;
+use windows::Win32::System::Com::{CoCreateInstance, IServiceProvider, CLSCTX_ALL, CLSCTX_LOCAL_SERVER};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SW_SHOWNORMAL};
+
+const REFUSED: &str = "Windows refused";
+
+fn bar() -> APPBARDATA {
+    APPBARDATA {
+        cbSize: size_of::<APPBARDATA>() as u32,
+        hWnd: unsafe { FindWindowW(w!("Shell_TrayWnd"), None).unwrap_or_default() },
+        ..Default::default()
+    }
+}
+
+pub fn taskbar() -> State {
+    let mut b = bar();
+    if b.hWnd.is_invalid() {
+        return State::unavailable("No taskbar");
+    }
+    State::on_off(unsafe { SHAppBarMessage(ABM_GETSTATE, &mut b) } as u32 & ABS_AUTOHIDE != 0)
+}
+
+pub fn set_taskbar(on: bool) -> Result<(), String> {
+    let mut b = bar();
+    if b.hWnd.is_invalid() {
+        return Err("No taskbar".into());
+    }
+    b.lParam = LPARAM(if on { ABS_AUTOHIDE } else { ABS_ALWAYSONTOP } as isize);
+    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut b) };
+    if taskbar().is_on() == on {
+        Ok(())
+    } else {
+        Err(REFUSED.into())
+    }
+}
+
+// Bits of the first field of SHELLSTATE.
+const SHOW_ALL: i32 = 1;
+const SHOW_EXTENSIONS: i32 = 2;
+
+fn shell_state(mask: SSF_MASK) -> SHELLSTATEA {
+    let mut s = SHELLSTATEA::default();
+    unsafe { SHGetSetSettings(Some(&mut s), mask, false) };
+    s
+}
+
+fn set_shell_state(mask: SSF_MASK, bit: i32, on: bool) -> Result<(), String> {
+    let mut s = shell_state(mask);
+    s._bitfield1 = if on { s._bitfield1 | bit } else { s._bitfield1 & !bit };
+    unsafe { SHGetSetSettings(Some(&mut s), mask, true) };
+    refresh_explorer();
+    if (shell_state(mask)._bitfield1 & bit != 0) == on {
+        Ok(())
+    } else {
+        Err(REFUSED.into())
+    }
+}
+
+pub fn hidden() -> State {
+    State::named(shell_state(SSF_SHOWALLOBJECTS)._bitfield1 & SHOW_ALL != 0, "Shown", "Hidden")
+}
+
+pub fn set_hidden(on: bool) -> Result<(), String> {
+    set_shell_state(SSF_SHOWALLOBJECTS, SHOW_ALL, on)
+}
+
+pub fn extensions() -> State {
+    State::named(shell_state(SSF_SHOWEXTENSIONS)._bitfield1 & SHOW_EXTENSIONS != 0, "Shown", "Hidden")
+}
+
+pub fn set_extensions(on: bool) -> Result<(), String> {
+    set_shell_state(SSF_SHOWEXTENSIONS, SHOW_EXTENSIONS, on)
+}
+
+/// Reloads the open Explorer windows and the desktop, so the change shows.
+fn refresh_explorer() {
+    unsafe {
+        if let Ok(windows) = CoCreateInstance::<_, IShellWindows>(&ShellWindows, None, CLSCTX_ALL) {
+            for i in 0..windows.Count().unwrap_or(0) {
+                if let Ok(view) = windows.Item(&VARIANT::from(i)).and_then(|w| shell_view(&w)) {
+                    let _ = view.Refresh();
+                }
+            }
+        }
+        if let Ok(view) = desktop_view() {
+            let _ = view.Refresh();
+        }
+    }
+}
+
+fn shell_view(window: &windows::Win32::System::Com::IDispatch) -> windows::core::Result<IShellView> {
+    unsafe {
+        let browser: IShellBrowser = window.cast::<IServiceProvider>()?.QueryService(&SID_STopLevelBrowser)?;
+        browser.QueryActiveShellView()
+    }
+}
+
+fn desktop_view() -> windows::core::Result<IShellView> {
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let mut hwnd = 0;
+        let desktop = windows.FindWindowSW(
+            &VARIANT::from(CSIDL_DESKTOP as i32),
+            &VARIANT::default(),
+            SWC_DESKTOP,
+            &mut hwnd,
+            SWFO_NEEDDISPATCH,
+        )?;
+        shell_view(&desktop)
+    }
+}
+
+pub fn icons() -> State {
+    let flags =
+        desktop_view().and_then(|v| v.cast::<IFolderView2>()).and_then(|v| unsafe { v.GetCurrentFolderFlags() });
+    match flags {
+        Ok(f) => State::named(f & FWF_NOICONS.0 as u32 == 0, "Shown", "Hidden"),
+        Err(_) => State::unavailable("No desktop found"),
+    }
+}
+
+pub fn set_icons(on: bool) -> Result<(), String> {
+    let no_icons = FWF_NOICONS.0 as u32;
+    desktop_view()
+        .and_then(|v| v.cast::<IFolderView2>())
+        .and_then(|v| unsafe { v.SetCurrentFolderFlags(no_icons, if on { 0 } else { no_icons }) })
+        .map_err(|_| REFUSED)?;
+    if icons().is_on() == on {
+        Ok(())
+    } else {
+        Err(REFUSED.into())
+    }
+}
+
+/// Starts a program through Explorer, which runs without admin rights even
+/// when Togl was started with them.
+pub fn start_unelevated(exe: &str, args: &str) -> windows::core::Result<()> {
+    unsafe {
+        let background = desktop_view()?.GetItemObject::<windows::Win32::System::Com::IDispatch>(SVGIO_BACKGROUND)?;
+        let app: IShellDispatch2 = background.cast::<IShellFolderViewDual>()?.Application()?.cast()?;
+        app.ShellExecute(
+            &BSTR::from(exe),
+            &VARIANT::from(BSTR::from(args)),
+            &VARIANT::default(),
+            &VARIANT::default(),
+            &VARIANT::from(SW_SHOWNORMAL.0),
+        )
+    }
+}
+
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+fn run_command() -> Option<String> {
+    Some(format!("\"{}\" --background", std::env::current_exe().ok()?.display()))
+}
+
+pub fn starts_with_windows() -> bool {
+    reg_string(HKEY_CURRENT_USER, RUN, "Togl").is_some_and(|v| Some(v) == run_command())
+}
+
+pub fn set_start_with_windows(on: bool) -> bool {
+    match run_command() {
+        Some(cmd) if on => reg_set_string(HKEY_CURRENT_USER, RUN, "Togl", &cmd),
+        _ => reg_delete(HKEY_CURRENT_USER, RUN, "Togl"),
+    }
+}

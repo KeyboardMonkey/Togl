@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Test and build on Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Known problems in dependencies
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --deny warnings
+
+      # Folder names of the build machine do not belong in the exe.
+      - name: Release build
+        run: |
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$env:GITHUB_WORKSPACE=."
+          cargo build --locked --release
+          New-Item -ItemType Directory out | Out-Null
+          Copy-Item target\release\togl.exe out\togl-1.0.0.exe
+          $hash = (Get-FileHash out\togl-1.0.0.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  togl-1.0.0.exe" | Set-Content -Encoding ascii out\togl-1.0.0.exe.sha256
+          Get-Content out\togl-1.0.0.exe.sha256
+          (Get-Item out\togl-1.0.0.exe).Length
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: togl-windows-x64
+          path: out/
+          if-no-files-found: error
+
+  desktop:
+    name: Try the switches on a real Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Switches, helper and rates
+        run: cargo test --locked --test windows -- --ignored --test-threads=1 --nocapture
+
+      - name: Pictures of the panel
+        if: always()
+        shell: powershell
+        run: |
+          cargo build --locked
+          .\.github\pictures.ps1 -Exe target\debug\togl.exe -Out pictures
+
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: pictures
+          path: pictures/

@@ -1,0 +1,143 @@
+//! Checks against a real Windows. They change settings for a moment and put
+//! them back, so they only run when asked for:
+//!
+//! `cargo test --test windows -- --ignored --test-threads=1 --nocapture`
+#![cfg(windows)]
+
+use togl::proto::{Outcome, Request};
+use togl::tiles::{Kind, State, Tile};
+use togl::win::{audio, brightness, devices, display, helper, net, power, radio, rates, shell, system, util};
+use windows::core::{GUID, PCWSTR};
+use windows::Devices::Radios::RadioKind;
+
+type Read = fn() -> State;
+type Set = fn(bool) -> Result<(), String>;
+
+#[test]
+#[ignore = "changes Windows settings for a moment"]
+fn switches_go_there_and_back() {
+    let _com = util::Com::new();
+    let list: [(&str, Read, Set); 8] = [
+        ("Dark mode", system::dark, system::set_dark),
+        ("Contrast theme", system::contrast, system::set_contrast),
+        ("Mouse accel.", system::mouse, system::set_mouse),
+        ("Animations", system::animations, system::set_animations),
+        ("Hidden files", shell::hidden, shell::set_hidden),
+        ("File extensions", shell::extensions, shell::set_extensions),
+        ("Auto-hide taskbar", shell::taskbar, shell::set_taskbar),
+        ("Desktop icons", shell::icons, shell::set_icons),
+    ];
+    let mut failed = Vec::new();
+    for (name, read, set) in list {
+        let before = read();
+        println!("{name}: {before:?}");
+        if !matches!(before.kind, Kind::On | Kind::Off) {
+            continue;
+        }
+        let was = before.is_on();
+        let there = set(!was).and_then(|_| wait(read, !was));
+        let back = set(was).and_then(|_| wait(read, was));
+        println!("  there {there:?}, back {back:?}");
+        if there.is_err() || back.is_err() {
+            failed.push(name);
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// Some switches take effect a moment after the call.
+fn wait(read: Read, on: bool) -> Result<(), String> {
+    for _ in 0..20 {
+        if read().is_on() == on {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err(format!("stayed at {:?}", read()))
+}
+
+#[test]
+#[ignore = "reads the hardware of this PC"]
+fn every_state_can_be_read() {
+    let _com = util::Com::new();
+    println!("Windows build {}", util::build());
+    let list: [(&str, State); 9] = [
+        ("HDR", display::hdr()),
+        ("Refresh rate", display::refresh()),
+        ("Performance", power::performance()),
+        ("Energy saver", power::saver()),
+        ("Mute mic", audio::mics()),
+        ("Bluetooth", radio::read(RadioKind::Bluetooth)),
+        ("Wi-Fi", radio::read(RadioKind::WiFi)),
+        ("Metered Wi-Fi", net::metered()),
+        ("Do not disturb", system::dnd()),
+    ];
+    for (name, state) in list {
+        println!("{name}: {state:?}");
+        assert_ne!(state.kind, Kind::Unknown);
+    }
+    for tile in [Tile::Camera, Tile::MicDevice, Tile::SpeakerDevice, Tile::Ethernet] {
+        println!("{tile:?}: {:?} {:?}", devices::state(tile), devices::devices(tile));
+    }
+    println!("Sound: {:?}", audio::endpoints());
+    println!("Screens: {:?}", brightness::levels());
+    println!("Wired: {:?}", net::wired());
+}
+
+#[test]
+#[ignore = "tints the screen for a moment"]
+fn tint_comes_and_goes() {
+    system::set_tint(true).unwrap();
+    system::set_tint(false).unwrap();
+}
+
+#[test]
+#[ignore = "opens a named pipe"]
+fn helper_answers_only_what_it_knows() {
+    let start = || {
+        let name = format!("{:032x}", GUID::new().unwrap().to_u128());
+        let theirs = name.clone();
+        let thread = std::thread::spawn(move || helper::serve(&theirs));
+        (name, thread)
+    };
+    let (name, thread) = start();
+    assert!(helper::connect_here(&name), "no connection");
+    // Switching on touches only devices that Togl has switched off before.
+    assert_eq!(helper::send(Request { tile: Tile::Camera, on: true }), Ok(Outcome::Nothing));
+    assert_eq!(helper::send(Request { tile: Tile::Ethernet, on: true }), Ok(Outcome::Nothing));
+    // One request that is not on the list ends it.
+    assert!(helper::send(Request { tile: Tile::Dark, on: true }).is_err());
+    thread.join().unwrap();
+    assert!(!helper::unlocked());
+
+    // A name that is not 32 hexadecimal digits opens nothing.
+    helper::serve("..\\other");
+
+    // Nobody can take the name of a running helper.
+    let (name, thread) = start();
+    assert!(helper::connect_here(&name));
+    let path: Vec<u16> = format!(r"\\.\pipe\togl-{name}").encode_utf16().chain(Some(0)).collect();
+    let second = unsafe {
+        use windows::Win32::Storage::FileSystem::*;
+        use windows::Win32::System::Pipes::*;
+        CreateNamedPipeW(PCWSTR(path.as_ptr()), PIPE_ACCESS_DUPLEX, PIPE_TYPE_MESSAGE, 1, 8, 8, 0, None)
+    };
+    assert!(second.is_invalid());
+    assert!(helper::send(Request { tile: Tile::Hdr, on: false }).is_err());
+    thread.join().unwrap();
+}
+
+#[test]
+#[ignore = "uses the internet"]
+fn rates_arrive() {
+    let rates = rates::fetch().expect("no answer");
+    let (value, date) = rates.convert(100.0, "EUR", "PKR").expect("PKR is missing");
+    println!("100 EUR = {value} PKR on {date}, {} currencies", rates.list.len());
+    assert!(value > 100.0);
+}
+
+#[test]
+#[ignore = "loads libraries"]
+fn functions_come_from_system32_only() {
+    assert!(util::system_fn("no-such-library.dll", windows::core::s!("Nothing")).is_none());
+}
