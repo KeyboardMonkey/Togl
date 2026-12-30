@@ -10,36 +10,37 @@ const TILES = [
   ['refresh', 'Refresh rate', '120 Hz', '60 Hz', true],
   ['contrast', 'Contrast theme', 'On', 'Off', false],
   ['dark', 'Dark mode', 'On', 'Off', false],
-  ['mutemic', 'Mute mic', 'Muted', 'Live', true],
+  ['mutemic', 'Mute mic', 'Muted', 'Live', false],
   ['bluetooth', 'Bluetooth', 'On', 'Off', true],
   ['awake', 'Keep awake', 'On', 'Off', false],
   ['performance', 'Best performance', 'On', 'Off', false],
   ['taskbar', 'Auto-hide taskbar', 'On', 'Off', false],
   ['hidden', 'Hidden files', 'Shown', 'Hidden', false],
+  ['wifi', 'Wi-Fi', 'On', 'Off', true],
+  ['dnd', 'Do not disturb', 'On', 'Off', false],
+  ['tint', 'Night tint', 'On', 'Off', false],
+  ['energysaver', 'Energy saver', '', 'Only on battery', false, 'never'],
+  ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
+  ['currency', 'Currency', '', 'Only in the app', false, 'never'],
   ['camera', 'Camera', 'On', 'Off', true, 'admin'],
   ['micdevice', 'Mic device', 'On', 'Off', true, 'admin'],
   ['speakerdevice', 'Speaker device', 'On', 'Off', true, 'admin'],
-  ['currency', 'Currency', '', 'Only in the app', false, 'app'],
-  ['wifi', 'Wi-Fi', 'On', 'Off', true],
   ['extensions', 'File extensions', 'Shown', 'Hidden', true],
   ['desktopicons', 'Desktop icons', 'Shown', 'Hidden', true],
+  ['lanwifi', 'Wi-Fi off on LAN', 'On', 'Off', false],
+  ['metered', 'Metered Wi-Fi', 'On', 'Off', false],
+  ['ethernet', 'Ethernet', 'On', 'Off', true, 'admin'],
   ['mouseaccel', 'Mouse accel.', 'On', 'Off', false],
   ['animations', 'Animations', 'On', 'Off', !matchMedia('(prefers-reduced-motion: reduce)').matches],
-  ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
-  ['lanwifi', 'Wi-Fi off on LAN', 'On', 'Off', false],
-  ['ethernet', 'Ethernet', 'On', 'Off', true, 'admin'],
-  ['tint', 'Night tint', 'On', 'Off', false],
-  ['metered', 'Metered Wi-Fi', 'On', 'Off', false],
-  ['energysaver', 'Energy saver', 'On', 'Off', false],
-  ['dnd', 'Do not disturb', 'On', 'Off', false],
 ].map(([key, label, yes, no, on, only]) => ({ key, label, yes, no, on, only, wide: true }));
 
+const FIRST = [...TILES];
 const by = Object.fromEntries(TILES.map((t) => [t.key, t]));
 const grid = $('.tiles'), panel = $('#panel'), editButton = $('.edit');
 let page = 0, editing = false, unlocked = false, drag = null;
 
 const use = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
-const locked = (t) => t.only === 'app' || (t.only === 'admin' && !unlocked);
+const locked = (t) => t.only === 'never' || (t.only === 'admin' && !unlocked);
 
 for (const t of TILES) {
   const b = document.createElement('button');
@@ -109,9 +110,11 @@ function draw() {
     const text = t.only === 'admin' && off ? 'Needs admin' : t.on ? t.yes : t.no;
     el.querySelector('small').textContent = text;
     el.setAttribute('aria-label', editing ? `${t.label}, ${t.wide ? 'wide' : 'small'}` : `${t.label}: ${text}`);
+    if (t.key === 'mutemic') el.querySelector('use').setAttribute('href', t.on ? '#t-mutemic' : '#t-micdevice');
     if (editing || off) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', t.on);
   }
   $('.unlock').hidden = editing || unlocked || !TILES.some((t) => t.only === 'admin' && t.page === page);
+  $('.reset').hidden = !editing;
   const dots = $('.pages');
   if (dots.children.length !== pages) {
     dots.replaceChildren(...Array.from({ length: pages }, (_, i) => {
@@ -216,7 +219,9 @@ for (const [id, run] of [
 
 // Everything around the panel
 editButton.addEventListener('click', () => edit(!editing));
-$('.unlock button').addEventListener('click', () => { unlocked = true; draw(); });
+$('.unlock').addEventListener('click', () => { unlocked = true; draw(); });
+$('.reset').addEventListener('click', () => { TILES.splice(0, TILES.length, ...FIRST); for (const t of TILES) t.wide = true; page = 0; draw(); });
+$('.close').addEventListener('click', () => { open(false); tray.focus(); });
 $('.day-night').addEventListener('click', () => set(by.dark, !by.dark.on));
 
 const tray = $('.tray-togl');

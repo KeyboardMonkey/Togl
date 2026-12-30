@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://togl.bukhari.dev/">
 <meta property="og:title" content="Togl: 26 Windows settings, one click each">
-<meta property="og:description" content="A small panel next to the clock, with the live status of every switch. Free, one small exe, no account.">
+<meta property="og:description" content="A small window next to the clock, with the live status of every switch. Free, one small exe, no account.">
 <meta property="og:image" content="https://togl.bukhari.dev/preview.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#c6d5d2">
@@ -53,7 +53,8 @@
 <symbol id="i-sun" viewBox="0 0 24 24"><path d="M16 12a4 4 0 1 1-8 0a4 4 0 0 1 8 0M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></symbol>
 <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
-<symbol id="i-up" viewBox="0 0 24 24"><path d="M7 14l5-5 5 5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.5-5.4M5 4v4h4"/></symbol>
 </svg>
 <a class="skip" href="#switches">Skip to the list of switches</a>
 
@@ -75,26 +76,27 @@
 
   <div class="pitch">
     <h1>26 Windows settings, one&nbsp;click each</h1>
-    <p>Togl sits next to the clock. Its panel shows how every setting is right now, and one click changes it. It is free, one small exe, with no installer and no account.</p>
+    <p>Togl sits next to the clock. Its window shows how every setting is right now, and one click changes it. It is free, one small exe, with no installer and no account.</p>
     <!-- release: the download goes here -->
     <div class="get">
       <a class="btn" href="https://github.com/KeyboardMonkey/Togl">See it on GitHub</a>
       <p>Version 1.0.0 is being tested. The download will be here when it is released.</p>
     </div>
-    <p class="try js">The panel works. Try Dark mode, Hidden files or Auto-hide taskbar and watch this page. Nothing on your PC changes.</p>
+    <p class="try js">The window here works. Try Dark mode, Hidden files or Auto-hide taskbar and watch this page. Nothing on your PC changes.</p>
   </div>
 
-  <div class="panel js" id="panel" role="group" aria-label="Togl panel, a working demo">
+  <div class="panel js" id="panel" role="group" aria-label="Togl window, a working demo">
     <div class="head">
       <img src="togl.svg" width="24" height="24" alt="">
       <strong>Togl</strong>
+      <button class="reset" type="button" aria-label="Back to the first order" hidden><svg class="ico" aria-hidden="true"><use href="#i-reset"/></svg></button>
       <button class="edit" type="button" aria-pressed="false" aria-label="Arrange the tiles"><svg class="ico" aria-hidden="true"><use href="#i-pencil"/></svg></button>
+      <button class="close" type="button" aria-label="Close. Togl stays next to the clock"><svg class="ico" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <label class="slide"><svg class="ico" aria-hidden="true"><use href="#i-sun"/></svg><input id="brightness" type="range" min="10" max="100" value="100" aria-label="Brightness"><output>100</output></label>
-    <label class="slide"><svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><input id="volume" type="range" min="0" max="100" value="45" aria-label="Volume"><output>45</output></label>
+    <label class="slide"><svg class="ico" aria-hidden="true"><use href="#i-speaker"/></svg><input id="volume" type="range" min="0" max="100" value="46" aria-label="Volume"><output>46</output></label>
     <div class="tiles"></div>
-    <div class="unlock" hidden><p>Camera, mic, speaker and Ethernet need admin rights.</p><button type="button">Unlock with admin</button></div>
-    <div class="pages"></div>
+    <div class="foot"><div class="pages"></div><button type="button" class="unlock" hidden>Unlock with admin</button></div>
   </div>
 
   <nav class="taskbar" aria-label="Page">
@@ -104,7 +106,7 @@
     <div class="tray js">
       <svg class="ico" id="tray-wifi" aria-hidden="true"><use href="#t-wifi"/></svg>
       <svg class="ico" id="tray-sound" aria-hidden="true"><use href="#i-speaker"/></svg>
-      <button type="button" class="tray-togl" aria-expanded="true" aria-controls="panel" aria-label="Open or close the Togl panel"><img src="togl.svg" width="22" height="22" alt=""></button>
+      <button type="button" class="tray-togl" aria-expanded="true" aria-controls="panel" aria-label="Open or close the Togl window"><img src="togl.svg" width="22" height="22" alt=""></button>
       <time></time>
     </div>
   </nav>
@@ -169,13 +171,27 @@
     </div>
   </section>
 
-  <section id="arrange" class="wrap two">
-    <h2>Your most used switches first</h2>
+  <section id="arrange" class="wrap arrange">
     <div>
-      <p>Press the pencil in the panel. Drag a tile to move it, or pull the handle at its right side to make it small or wide. In the app, hold a tile at the edge to take it to another page.</p>
+      <h2>Your most used switches first</h2>
+      <p>Press the pencil. Drag a tile to move it, or pull the handle at its right side to make it small or wide. In the app, hold a tile at the edge to take it to another page.</p>
       <p>It works from the keyboard too: Enter changes the size of a tile, and Shift with the left or right arrow moves it.</p>
-      <p class="js"><a href="#panel" id="arrange-now">Try it in the panel above</a></p>
+      <p class="js"><a href="#panel" id="arrange-now">Try it in the window above</a></p>
     </div>
+    <div class="shot"><img class="light" src="arrange-drag-light.webp" width="392" height="486" loading="lazy" alt="Togl while arranging: the HDR tile is being dragged to a new place"><img class="dark" src="arrange-drag-dark.webp" width="392" height="486" loading="lazy" alt="Togl while arranging: the HDR tile is being dragged to a new place"></div>
+  </section>
+
+  <section id="size" class="wrap">
+    <h2>As small or as large as you like</h2>
+    <p class="lead">Move the window anywhere and pull its edges. More room gives more columns and fewer pages, until all 26 switches are on one. Togl remembers the place and the size.</p>
+    <figure>
+      <div class="sizes">
+        <div class="shot"><img class="light" src="small-light.webp" width="300" height="320" loading="lazy" alt="Togl as a small window with six tiles"><img class="dark" src="small-dark.webp" width="300" height="320" loading="lazy" alt="Togl as a small window with six tiles"></div>
+        <div class="shot"><img class="light" src="wide-light.webp" width="580" height="486" loading="lazy" alt="Togl as a wide window with three columns of tiles"><img class="dark" src="wide-dark.webp" width="580" height="486" loading="lazy" alt="Togl as a wide window with three columns of tiles"></div>
+        <div class="shot"><img class="light" src="one-page-light.webp" width="760" height="660" loading="lazy" alt="Togl as a large window with all 26 tiles on one page"><img class="dark" src="one-page-dark.webp" width="760" height="660" loading="lazy" alt="Togl as a large window with all 26 tiles on one page"></div>
+      </div>
+      <figcaption>The pictures show example settings.</figcaption>
+    </figure>
   </section>
 
   <section id="install" class="wrap two">
@@ -185,12 +201,14 @@
       <dd>Windows 10 or 11, 64 bit. A few switches need Windows 11 or certain hardware, and brightness needs a screen that can be controlled over its cable (DDC/CI).</dd>
       <dt>The Windows warning</dt>
       <dd>The exe is not signed, so Windows may say “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>. Each release comes with a SHA-256 value to check your download against.</dd>
+      <dt>What it sets up</dt>
+      <dd>Togl starts with Windows, quietly next to the clock. <b>Undo</b> in the window takes that back. On Windows 11 it also turns on the setting that keeps its own icon visible there. Closing the window leaves Togl running; right-click the icon and choose <b>Exit</b> to end it.</dd>
       <dt>Internet</dt>
       <dd>Togl has no telemetry and connects to nothing until you allow the currency switch. Then it fetches one table of rates a day from <a href="https://frankfurter.dev">Frankfurter</a>. The amounts you type stay on your PC.</dd>
       <dt>Admin rights</dt>
       <dd>Togl runs without them. Camera, Mic device, Speaker device and Ethernet stay grey until you click <b>Unlock with admin</b> and confirm the prompt from Windows. A device you switch off stays off after a restart, until you switch it on again.</dd>
       <dt>Known limits</dt>
-      <dd>Mute mic does not cover a microphone you plug in later; the tile then says “Partly muted”. The panel has no screen reader support yet. The <a href="https://github.com/KeyboardMonkey/Togl">README</a> lists the rest.</dd>
+      <dd>Mute mic does not cover a microphone you plug in later; the tile then says “Partly muted”. The window has no screen reader support yet.</dd>
     </dl>
   </section>
 </main>
