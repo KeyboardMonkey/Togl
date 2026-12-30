@@ -45,7 +45,7 @@ Get-FileHash togl-1.0.0.exe
 | Desktop icons | Shown or hidden |
 | Mouse accel. | "Enhance pointer precision" |
 | Animations | The animation effects of Windows |
-| Shutdown timer | Shuts the PC down in 60 minutes. Click again to cancel |
+| Shutdown timer | Shuts the PC down in 60 minutes. Click again to cancel. A click also cancels a shutdown that something else has announced |
 | Wi-Fi off on LAN | Turns Wi-Fi off while a network cable is connected, and on again when it is unplugged |
 | Night tint | A warm colour over all screens |
 | Metered Wi-Fi | Marks the connected Wi-Fi network as metered |

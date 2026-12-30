@@ -65,8 +65,8 @@ fn sid_text(sid: PSID) -> Option<String> {
 fn desktop_user() -> Option<String> {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid)) };
-    // Windows may refuse a second account the look at Explorer's token. Then,
-    // and without Explorer, it is the user who is signed in to this session.
+    // Another account may not be allowed to read Explorer's token. Then, and
+    // without Explorer, it is the user who is signed in to this session.
     process_user(pid).or_else(session_user)
 }
 
