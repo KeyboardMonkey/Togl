@@ -1,0 +1,246 @@
+// The demo panel. It follows the layout rules of the app: one list of tiles,
+// four columns, five rows to a page, a wide tile takes two columns.
+const root = document.documentElement;
+const $ = (s) => document.querySelector(s);
+const COLS = 4, ROWS = 5;
+
+// key, label, text when on, text when off, on at the start
+const TILES = [
+  ['hdr', 'HDR', 'On', 'Off', true],
+  ['refresh', 'Refresh rate', '120 Hz', '60 Hz', true],
+  ['contrast', 'Contrast theme', 'On', 'Off', false],
+  ['dark', 'Dark mode', 'On', 'Off', false],
+  ['mutemic', 'Mute mic', 'Muted', 'Live', true],
+  ['bluetooth', 'Bluetooth', 'On', 'Off', true],
+  ['awake', 'Keep awake', 'On', 'Off', false],
+  ['performance', 'Best performance', 'On', 'Off', false],
+  ['taskbar', 'Auto-hide taskbar', 'On', 'Off', false],
+  ['hidden', 'Hidden files', 'Shown', 'Hidden', false],
+  ['camera', 'Camera', 'On', 'Off', true, 'admin'],
+  ['micdevice', 'Mic device', 'On', 'Off', true, 'admin'],
+  ['speakerdevice', 'Speaker device', 'On', 'Off', true, 'admin'],
+  ['currency', 'Currency', '', 'Only in the app', false, 'app'],
+  ['wifi', 'Wi-Fi', 'On', 'Off', true],
+  ['extensions', 'File extensions', 'Shown', 'Hidden', true],
+  ['desktopicons', 'Desktop icons', 'Shown', 'Hidden', true],
+  ['mouseaccel', 'Mouse accel.', 'On', 'Off', false],
+  ['animations', 'Animations', 'On', 'Off', !matchMedia('(prefers-reduced-motion: reduce)').matches],
+  ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
+  ['lanwifi', 'Wi-Fi off on LAN', 'On', 'Off', false],
+  ['ethernet', 'Ethernet', 'On', 'Off', true, 'admin'],
+  ['tint', 'Night tint', 'On', 'Off', false],
+  ['metered', 'Metered Wi-Fi', 'On', 'Off', false],
+  ['energysaver', 'Energy saver', 'On', 'Off', false],
+  ['dnd', 'Do not disturb', 'On', 'Off', false],
+].map(([key, label, yes, no, on, only]) => ({ key, label, yes, no, on, only, wide: true }));
+
+const by = Object.fromEntries(TILES.map((t) => [t.key, t]));
+const grid = $('.tiles'), panel = $('#panel'), editButton = $('.edit');
+let page = 0, editing = false, unlocked = false, drag = null;
+
+const use = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
+const locked = (t) => t.only === 'app' || (t.only === 'admin' && !unlocked);
+
+for (const t of TILES) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'tile';
+  b.innerHTML = `${use('t-' + t.key)}<span><b></b><small></small></span><i class="grip"></i>`;
+  b.querySelector('b').textContent = t.label;
+  b.addEventListener('click', () => { if (!editing && !locked(t)) set(t, !t.on); });
+  b.addEventListener('keydown', (e) => editKey(e, t));
+  b.addEventListener('pointerdown', (e) => grab(e, t));
+  t.el = b;
+  grid.append(b);
+}
+
+// What a tile changes on this page.
+const effects = {
+  dark(on) {
+    root.dataset.theme = on ? 'dark' : 'light';
+    $('.day-night').setAttribute('aria-checked', on);
+    colour();
+  },
+  contrast(on) { root.toggleAttribute('data-contrast', on); colour(); },
+  tint(on) { root.toggleAttribute('data-tint', on); },
+  animations(on) { root.toggleAttribute('data-still', !on); },
+  taskbar(on) { root.toggleAttribute('data-autohide', on); },
+  desktopicons(on) { root.toggleAttribute('data-noicons', !on); },
+  hidden(on) { $('.ghost').hidden = !on; },
+  extensions(on) { document.querySelectorAll('.ext').forEach((e) => { e.hidden = !on; }); },
+  wifi(on) { $('#tray-wifi').classList.toggle('off', !on); },
+};
+
+function colour() {
+  $('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--wall').trim();
+}
+
+function set(t, on) {
+  t.on = on;
+  effects[t.key]?.(on);
+  if (t.key === 'dark') {
+    try { localStorage.setItem('togl-theme', on ? 'dark' : 'light'); } catch { /* storage is blocked */ }
+  }
+  draw();
+}
+
+function place() {
+  let p = 0, row = 0, col = 0;
+  for (const t of TILES) {
+    const span = t.wide ? 2 : 1;
+    if (col + span > COLS) { col = 0; row++; }
+    if (row === ROWS) { row = 0; p++; }
+    Object.assign(t, { page: p, row, col, span });
+    col += span;
+  }
+  return p + 1;
+}
+
+function draw() {
+  const pages = place();
+  page = Math.min(page, pages - 1);
+  for (const t of TILES) {
+    const { el } = t, off = locked(t);
+    el.hidden = t.page !== page;
+    el.style.gridArea = `${t.row + 1} / ${t.col + 1} / auto / span ${t.span}`;
+    el.classList.toggle('on', t.on && !off);
+    el.classList.toggle('small', !t.wide);
+    el.setAttribute('aria-disabled', off && !editing);
+    const text = t.only === 'admin' && off ? 'Needs admin' : t.on ? t.yes : t.no;
+    el.querySelector('small').textContent = text;
+    el.setAttribute('aria-label', editing ? `${t.label}, ${t.wide ? 'wide' : 'small'}` : `${t.label}: ${text}`);
+    if (editing || off) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', t.on);
+  }
+  $('.unlock').hidden = editing || unlocked || !TILES.some((t) => t.only === 'admin' && t.page === page);
+  const dots = $('.pages');
+  if (dots.children.length !== pages) {
+    dots.replaceChildren(...Array.from({ length: pages }, (_, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.setAttribute('aria-label', `Page ${i + 1} of ${pages}`);
+      b.addEventListener('click', () => { page = i; draw(); });
+      return b;
+    }));
+  }
+  [...dots.children].forEach((b, i) => b.setAttribute('aria-current', i === page));
+}
+
+// Arranging
+function edit(on) {
+  editing = on;
+  panel.classList.toggle('editing', on);
+  $('.head strong').textContent = on ? 'Drag to move, pull to resize' : 'Togl';
+  editButton.setAttribute('aria-pressed', on);
+  editButton.setAttribute('aria-label', on ? 'Done' : 'Arrange the tiles');
+  editButton.querySelector('use').setAttribute('href', on ? '#i-check' : '#i-pencil');
+  draw();
+}
+
+function move(t, to) {
+  const from = TILES.indexOf(t);
+  if (to < 0 || to >= TILES.length || to === from) return;
+  TILES.splice(to, 0, ...TILES.splice(from, 1));
+  draw();
+}
+
+function editKey(e, t) {
+  if (!editing) return;
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    t.wide = !t.wide;
+    draw();
+  } else if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    move(t, TILES.indexOf(t) + (e.key === 'ArrowLeft' ? -1 : 1));
+    page = t.page;
+    draw();
+    t.el.focus();
+  }
+}
+
+function grab(e, t) {
+  if (!editing || e.button) return;
+  e.preventDefault();
+  t.el.focus({ preventScroll: true });
+  t.el.setPointerCapture(e.pointerId);
+  const box = t.el.getBoundingClientRect();
+  drag = { t, grip: e.target.classList.contains('grip'), x: e.clientX, dx: e.clientX - box.left, dy: e.clientY - box.top, moved: false };
+  t.el.onpointermove = pull;
+  t.el.onpointerup = t.el.onpointercancel = drop;
+}
+
+function pull(e) {
+  const { t } = drag;
+  if (drag.grip) {
+    const d = e.clientX - drag.x;
+    if (Math.abs(d) > 24 && t.wide !== d > 0) { t.wide = d > 0; drag.x = e.clientX; drag.moved = true; draw(); }
+    return;
+  }
+  t.el.classList.add('dragged');
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
+  const other = under && under !== t.el && TILES.find((o) => o.el === under);
+  if (other && other !== drag.last) { drag.last = other; move(t, TILES.indexOf(other)); } else if (!other) drag.last = null;
+  if (t.page !== page) { page = t.page; draw(); }
+  const g = grid.getBoundingClientRect();
+  t.el.style.transform = `translate(${e.clientX - g.left - t.el.offsetLeft - drag.dx}px, ${e.clientY - g.top - t.el.offsetTop - drag.dy}px)`;
+}
+
+function drop() {
+  const { t, grip, moved } = drag;
+  t.el.onpointermove = t.el.onpointerup = t.el.onpointercancel = null;
+  t.el.classList.remove('dragged');
+  t.el.style.transform = '';
+  if (grip && !moved) t.wide = !t.wide;
+  drag = null;
+  draw();
+}
+
+// The bars
+for (const [id, run] of [
+  ['brightness', (v) => root.style.setProperty('--dim', (100 - v) / 150)],
+  ['volume', (v) => {
+    const icon = v ? '#i-speaker' : '#i-speaker-muted';
+    $('#tray-sound use').setAttribute('href', icon);
+    $('#volume').parentElement.querySelector('use').setAttribute('href', icon);
+  }],
+]) {
+  const input = document.getElementById(id);
+  const show = () => {
+    input.style.setProperty('--at', (input.value - input.min) / (input.max - input.min));
+    input.nextElementSibling.value = input.value;
+    run(Number(input.value));
+  };
+  input.addEventListener('input', show);
+  show();
+}
+
+// Everything around the panel
+editButton.addEventListener('click', () => edit(!editing));
+$('.unlock button').addEventListener('click', () => { unlocked = true; draw(); });
+$('.day-night').addEventListener('click', () => set(by.dark, !by.dark.on));
+
+const tray = $('.tray-togl');
+function open(on) {
+  panel.classList.toggle('closed', !on);
+  tray.setAttribute('aria-expanded', on);
+}
+tray.addEventListener('click', () => open(panel.classList.contains('closed')));
+panel.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (editing) edit(false); else { open(false); tray.focus(); }
+});
+$('#arrange-now').addEventListener('click', () => { open(true); edit(true); });
+
+const clock = $('.tray time');
+function tick() {
+  const now = new Date();
+  clock.innerHTML = '<span></span><span></span>';
+  clock.children[0].textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  clock.children[1].textContent = now.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: 'numeric' });
+  setTimeout(tick, 60500 - (now % 60000));
+}
+tick();
+
+by.dark.on = root.dataset.theme === 'dark';
+for (const t of TILES) effects[t.key]?.(t.on);
+draw();
