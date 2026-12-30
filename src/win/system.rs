@@ -26,6 +26,20 @@ fn done(ok: bool) -> Result<(), String> {
     }
 }
 
+/// Waits up to three seconds for a change to arrive, and until it has held for
+/// `calm` tenths of a second.
+fn settles(arrived: impl Fn() -> bool, calm: u32) -> bool {
+    let mut held = 0;
+    for _ in 0..30 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        held = if arrived() { held + 1 } else { 0 };
+        if held >= calm {
+            return true;
+        }
+    }
+    false
+}
+
 fn high_contrast() -> Option<HIGHCONTRASTW> {
     let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
     let size = hc.cbSize;
@@ -52,7 +66,9 @@ pub fn set_contrast(on: bool) -> Result<(), String> {
         hc.dwFlags &= !HCF_HIGHCONTRASTON;
     }
     let size = hc.cbSize;
-    done(spi(SPI_SETHIGHCONTRAST, size, &mut hc as *mut _ as _, true))
+    // Windows changes the whole theme in the background. A second change during
+    // that time gets lost, so the tile stays busy until it is over.
+    done(spi(SPI_SETHIGHCONTRAST, size, &mut hc as *mut _ as _, true) && settles(|| contrast_on() == on, 15))
 }
 
 const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -190,6 +206,6 @@ pub fn set_dnd(on: bool) -> Result<(), String> {
     // An unknown answer means the interface changed: leave it alone.
     dnd_profile(&service).ok_or("Not on this Windows")?;
     unsafe { service.set_user_selected_profile(if on { DND_ON } else { DND_OFF }).ok().map_err(|_| REFUSED)? };
-    let now = dnd_profile(&service).ok_or(REFUSED)?;
-    done(now.ends_with(".Unrestricted") != on)
+    // The service takes the change over a little later.
+    done(settles(|| dnd_profile(&service).is_some_and(|now| now.ends_with(".Unrestricted") != on), 1))
 }

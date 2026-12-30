@@ -48,4 +48,6 @@ $whole = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 $picture = New-Object Drawing.Bitmap $whole.Width, $whole.Height
 [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $whole.Size)
 $picture.Save((Join-Path (Resolve-Path $Out) 'screen.png'))
+Key 0x1B
+"after Esc, visible: $([Win]::IsWindowVisible($window))"
 $togl | Stop-Process

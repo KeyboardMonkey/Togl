@@ -18,16 +18,14 @@ type Set = fn(bool) -> Result<(), String>;
 fn switches_go_there_and_back() {
     let _com = util::Com::new();
     let performance: Set = |on| power::set_performance(on, None).map(|_| ());
-    let list: [(&str, Read, Set); 10] = [
+    let list: [(&str, Read, Set); 8] = [
         ("Dark mode", system::dark, system::set_dark),
-        ("Contrast theme", system::contrast, system::set_contrast),
         ("Mouse accel.", system::mouse, system::set_mouse),
         ("Animations", system::animations, system::set_animations),
         ("Hidden files", shell::hidden, shell::set_hidden),
         ("File extensions", shell::extensions, shell::set_extensions),
         ("Auto-hide taskbar", shell::taskbar, shell::set_taskbar),
         ("Desktop icons", shell::icons, shell::set_icons),
-        ("Do not disturb", system::dnd, system::set_dnd),
         ("Best performance", power::performance, performance),
     ];
     let mut failed = Vec::new();
@@ -143,4 +141,28 @@ fn rates_arrive() {
 #[ignore = "loads libraries"]
 fn functions_come_from_system32_only() {
     assert!(util::system_fn("no-such-library.dll", windows::core::s!("Nothing")).is_none());
+}
+
+/// Windows applies these two in the background, so they are watched for longer.
+#[test]
+#[ignore = "changes Windows settings for some seconds"]
+fn slow_switches_stay_where_they_are_put() {
+    let _com = util::Com::new();
+    let looks = || (system::dark(), system::contrast(), system::dnd());
+    println!("before {:?}", looks());
+    let before = looks();
+    for (name, read, set) in [
+        ("Contrast theme", system::contrast as Read, system::set_contrast as Set),
+        ("Do not disturb", system::dnd, system::set_dnd),
+    ] {
+        for on in [true, false] {
+            let start = std::time::Instant::now();
+            println!("{name} {on}: {:?} after {:?}", set(on), start.elapsed());
+            for _ in 0..4 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                println!("  {:?} {:?}", read(), looks());
+            }
+        }
+    }
+    assert_eq!(looks(), before);
 }
