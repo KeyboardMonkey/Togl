@@ -108,8 +108,8 @@ function Tiles {
     @($line.Substring(7).Split(','))
 }
 
-# An older version is running when the new one starts.
-$old = Get-ChildItem test-version\*.exe -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1
+# The published version is running when the new one starts.
+$old = Get-ChildItem togl-*.exe -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1
 if ($old) {
     $before = Start-Process $old.FullName -PassThru
     Start-Sleep -Seconds 5
