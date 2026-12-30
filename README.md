@@ -2,7 +2,7 @@
 <h1 align="center">Togl</h1>
 <p align="center">One-click switches for Windows that show their live status.</p>
 
-Togl sits next to the clock. Click its icon and a window opens with 26 switches, a brightness bar and a volume bar. Each switch shows how things are right now, also when you changed them somewhere else.
+Togl sits next to the clock. Click its icon and a window opens with 27 switches, three clocks, a brightness bar and a volume bar. Each switch shows how things are right now, also when you changed them somewhere else.
 
 One exe, no installer, no account, no telemetry. Written in Rust on plain Windows functions, without a web view.
 
@@ -24,12 +24,13 @@ Get-FileHash togl-1.0.0.exe
 
 - **Click a tile** to switch it. Amber means on.
 - **Pencil:** arrange the tiles. Drag a tile to move it, and hold it at the edge to take it to another page. Pull the handle at its right side to make it small or wide. The round arrow brings back the first order.
-- **Move** the window by any empty place in it. **Resize** it at its edges: more room gives more columns and fewer pages, and once all tiles are on one page, they grow. Togl remembers place and size.
+- **Move** the window by any empty place in it. **Resize** it at its edges, also while you arrange the tiles: more room gives more columns and fewer pages, and once all tiles are on one page, they grow. Togl remembers place and size.
 - **Cross:** closes the window. Togl stays next to the clock, and a click on its icon opens the window again.
 - **Pin:** keep the window on top of all others.
 - **Mouse wheel** turns the pages, and moves a bar when the pointer is on it.
 - **Small arrow** beside a bar: every screen, or every speaker and microphone, on its own.
 - **Keyboard:** Tab and Enter, left and right for pages and bars, Esc to close. While arranging, Enter changes the size of a tile and Shift with left or right moves it.
+- **New version:** just start it. It ends the old one, takes its place and keeps your settings. Point at the icon to see which version is running.
 - **Right-click the icon** for "Start with Windows" and "Exit". Only "Exit" ends Togl.
 - **Small i** at the bottom left: version, author, source code and website.
 
@@ -58,6 +59,16 @@ Get-FileHash togl-1.0.0.exe
 | Do not disturb | Hides notification banners |
 | Currency | Converts between 48 currencies. See "Internet" |
 | Camera, Mic device, Speaker device, Ethernet | Switches the device itself off, as Device Manager does. See "Admin rights" |
+| Language | Switches to your next keyboard language, for all programs |
+
+Four more kinds of tiles open or show something:
+
+| Tile | What it does |
+| --- | --- |
+| Clock | The time with seconds, and the date. A click opens the clock app of Windows with its alarms |
+| Second and third clock | The time in a city you pick from 54. A click changes the city |
+| Screenshot | Hides Togl and opens the Snipping Tool, like Windows + Shift + S |
+| Quick note | Opens Sticky Notes, the notes app of Windows |
 
 If something is missing on your PC, its tile is grey and says why.
 
@@ -89,7 +100,7 @@ The links behind the small "i" open in your browser when you click them.
 - **Night tint** belongs to Togl. Windows offers no way to control its own Night light.
 - **Do not disturb** uses a part of Windows that Microsoft has not documented. It is available on Windows 11 24H2 and 25H2 only, and an update may end that.
 - **Mute mic** mutes the microphones that are connected at that moment. One that you plug in later is live, and the tile then says "Partly muted".
-- **Brightness** needs a screen that can be controlled over its cable (DDC/CI). Some lock their brightness while HDR is on.
+- **Brightness** needs a screen that can be controlled over its cable (DDC/CI). Many have a setting for that in their own menu, and it can be off. Some lock their brightness while HDR is on, and most TVs do not offer it at all.
 - **Wi-Fi off on LAN** does not notice the cable when Hyper-V shares that adapter through an external switch.
 - The panel has no screen reader support yet.
 

@@ -2,6 +2,7 @@
 
 use super::util::{text, wide};
 use crate::logic::{from_range, to_range};
+use std::sync::Mutex;
 use windows::core::{w, BOOL, BSTR, PCWSTR};
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, RECT};
@@ -90,17 +91,49 @@ fn screen_name(gdi: &str) -> Option<String> {
     None
 }
 
-fn range(m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32)> {
+/// The number of the brightness control in the MCCS standard.
+const LUMINANCE: u8 = 0x10;
+
+/// Lowest, current and highest brightness, and whether the screen answers only
+/// to the plain DDC/CI command. Some screens describe their abilities wrongly;
+/// Windows then refuses the usual way although the command works.
+fn range(m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32, bool)> {
     let (mut min, mut now, mut max) = (0, 0, 0);
     let handle = m.hPhysicalMonitor;
-    let ok = unsafe { GetMonitorBrightness(handle, &mut min, &mut now, &mut max) } != 0;
-    (ok && max > min).then_some((min, now, max))
+    unsafe {
+        if GetMonitorBrightness(handle, &mut min, &mut now, &mut max) != 0 && max > min {
+            return Some((min, now, max, false));
+        }
+        let ok = GetVCPFeatureAndVCPFeatureReply(handle, LUMINANCE, None, &mut now, Some(&mut max)) != 0;
+        (ok && max > 0).then_some((0, now.min(max), max, true))
+    }
+}
+
+/// Asks a silent screen again: answers over the cable get lost at times. Each
+/// try takes a moment, so a screen that never answers gets only one.
+fn patient_range(id: &str, m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32, bool)> {
+    static SILENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let mut silent = SILENT.lock().unwrap_or_else(|e| e.into_inner());
+    let tries = if silent.iter().filter(|s| *s == id).count() < 3 { 3 } else { 1 };
+    for n in 0..tries {
+        if n > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        if let Some(r) = range(m) {
+            silent.retain(|s| s != id);
+            return Some(r);
+        }
+    }
+    if tries > 1 {
+        silent.push(id.into());
+    }
+    None
 }
 
 pub fn levels() -> Vec<Level> {
     let mut out = laptop().unwrap_or_default();
     each_monitor(|id, gdi, m| {
-        if let Some((min, now, max)) = range(m) {
+        if let Some((min, now, max, _)) = patient_range(&id, m) {
             let name = screen_name(&gdi).unwrap_or_else(|| gdi.trim_start_matches(r"\\.\").to_string());
             out.push(Level { id, name, percent: from_range(now, min, max) });
         }
@@ -113,9 +146,16 @@ pub fn set(changes: &[(String, u32)]) {
     let wanted = |id: &str| changes.iter().find(|(i, _)| i == id).map(|(_, p)| *p);
     if changes.iter().any(|(id, _)| !id.starts_with("wmi:")) {
         each_monitor(|id, _, m| {
-            if let (Some(percent), Some((min, _, max))) = (wanted(&id), range(m)) {
-                let handle = m.hPhysicalMonitor;
-                unsafe { SetMonitorBrightness(handle, to_range(percent, min, max)) };
+            let Some(percent) = wanted(&id) else { return };
+            if let Some((min, _, max, plain)) = patient_range(&id, m) {
+                let (handle, value) = (m.hPhysicalMonitor, to_range(percent, min, max));
+                unsafe {
+                    if plain {
+                        SetVCPFeature(handle, LUMINANCE, value);
+                    } else {
+                        SetMonitorBrightness(handle, value);
+                    }
+                }
             }
         });
     }

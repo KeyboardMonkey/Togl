@@ -86,6 +86,12 @@ pub struct Item {
     pub wide: bool,
 }
 
+impl Item {
+    fn fresh(tile: Tile) -> Item {
+        Item { tile, wide: !tile.starts_small() }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Placed {
     /// Position in the list.
@@ -104,7 +110,7 @@ pub struct Layout {
 
 impl Default for Layout {
     fn default() -> Self {
-        Layout { items: ALL.iter().map(|&tile| Item { tile, wide: true }).collect() }
+        Layout { items: ALL.iter().map(|&tile| Item::fresh(tile)).collect() }
     }
 }
 
@@ -178,12 +184,6 @@ impl Layout {
             .map_or(self.items.len().saturating_sub(1), |p| p.index)
     }
 
-    /// The order of the first test version, which saved it even when nobody had
-    /// changed it.
-    fn is_first_order(&self) -> bool {
-        self.items.iter().all(|i| i.wide) && self.items.windows(2).all(|w| (w[0].tile as u8) < w[1].tile as u8)
-    }
-
     pub fn to_text(&self) -> String {
         let parts: Vec<String> =
             self.items.iter().map(|i| format!("{}:{}", i.tile.key(), if i.wide { 'w' } else { 's' })).collect();
@@ -191,7 +191,7 @@ impl Layout {
     }
 
     /// Reads a saved layout. Unknown and repeated names are dropped, and tiles
-    /// that are missing are added at the end, so every tile always exists once.
+    /// that are missing are added, so every tile always exists once.
     pub fn from_text(text: &str) -> Layout {
         let mut items: Vec<Item> = Vec::new();
         for part in text.split(',') {
@@ -202,17 +202,56 @@ impl Layout {
                 }
             }
         }
-        for tile in ALL {
-            if !items.iter().any(|i| i.tile == tile) {
-                items.push(Item { tile, wide: true });
-            }
-        }
-        let layout = Layout { items };
-        if layout.is_first_order() {
+        if is_untouched(&items) {
             return Layout::default();
         }
-        layout
+        // A tile that is new, or was lost, joins the one it follows on a fresh
+        // start.
+        for (n, tile) in ALL.into_iter().enumerate() {
+            if !items.iter().any(|i| i.tile == tile) {
+                let before = n.checked_sub(1).and_then(|b| items.iter().position(|i| i.tile == ALL[b]));
+                items.insert(before.map_or(0, |b| b + 1), Item::fresh(tile));
+            }
+        }
+        Layout { items }
     }
+}
+
+/// The orders of the first two test versions, which saved them even when nobody
+/// had changed anything.
+fn is_untouched(items: &[Item]) -> bool {
+    use Tile::*;
+    const SECOND: [Tile; 26] = [
+        Hdr,
+        Refresh,
+        Contrast,
+        Dark,
+        MuteMic,
+        Bluetooth,
+        Awake,
+        Performance,
+        Taskbar,
+        Hidden,
+        Wifi,
+        Dnd,
+        Tint,
+        EnergySaver,
+        Shutdown,
+        Currency,
+        Camera,
+        MicDevice,
+        SpeakerDevice,
+        Extensions,
+        DesktopIcons,
+        LanWifi,
+        Metered,
+        Ethernet,
+        MouseAccel,
+        Animations,
+    ];
+    let first = items.windows(2).all(|w| (w[0].tile as u8) < w[1].tile as u8);
+    let second = items.iter().map(|i| i.tile).eq(SECOND);
+    items.len() == SECOND.len() && items.iter().all(|i| i.wide) && (first || second)
 }
 
 #[cfg(test)]
@@ -232,21 +271,21 @@ mod tests {
         let p = l.place(&g, false);
         assert_eq!((p[9].page, p[9].row, p[9].col), (0, 4, 2));
         assert_eq!((p[10].page, p[10].row, p[10].col), (1, 0, 0));
-        assert_eq!(p[25].page, 2);
+        assert_eq!((p[31].page, p[31].row, p[31].col), (2, 4, 2));
     }
 
     /// Every window from tiny to a whole 4K screen, with several arrangements.
     #[test]
     fn tiles_fit_in_every_window() {
         let mut some_small = Layout::default();
-        for i in (0..26).step_by(3) {
+        for i in (0..32).step_by(3) {
             some_small.set_wide(i, false);
         }
         let mut money_last = Layout::default();
         let at = money_last.items.iter().position(|i| i.tile == Tile::Currency).unwrap();
-        money_last.move_item(at, 25);
+        money_last.move_item(at, 31);
         let mut all_small = Layout::default();
-        (0..26).for_each(|i| all_small.set_wide(i, false));
+        (0..32).for_each(|i| all_small.set_wide(i, false));
         for l in [Layout::default(), some_small, money_last, all_small] {
             for w in (275..3840).step_by(97) {
                 for h in (254..2160).step_by(61) {
@@ -259,7 +298,7 @@ mod tests {
                         let bottom = TOP + g.rows as f32 * (g.tile_h + GAP) - GAP;
                         assert!(bottom <= g.h - FOOTER + 0.1, "{w} {h} {g:?}");
                         let placed = l.place(&g, card);
-                        assert_eq!(placed.len(), 26);
+                        assert_eq!(placed.len(), 32);
                         let mut used = std::collections::HashSet::new();
                         for (i, p) in placed.iter().enumerate() {
                             assert_eq!(p.index, i);
@@ -285,8 +324,8 @@ mod tests {
         let pages = |w, h| l.pages(&Grid::fit(w, h, &l, false), false);
         assert_eq!(pages(FIRST_SIZE.0, 700.0), 2);
         assert_eq!(pages(580.0, FIRST_SIZE.1), 2);
-        assert_eq!(pages(760.0, 640.0), 1);
-        assert_eq!(Grid::fit(760.0, 640.0, &l, false).zoom, 1.0);
+        assert_eq!(pages(760.0, 690.0), 1);
+        assert_eq!(Grid::fit(760.0, 690.0, &l, false).zoom, 1.0);
         assert!(Grid::fit(1500.0, 1200.0, &l, false).zoom > 1.5);
         assert!(Grid::fit(300.0, 480.0, &l, false).zoom < 0.8);
     }
@@ -294,21 +333,23 @@ mod tests {
     #[test]
     fn moving_keeps_every_tile() {
         let mut l = Layout::default();
-        l.move_item(0, 25);
-        assert_eq!(l.items[25].tile, Tile::Hdr);
-        l.move_item(25, 3);
+        l.move_item(0, 31);
+        assert_eq!(l.items[31].tile, Tile::Hdr);
+        l.move_item(31, 3);
         assert_eq!(l.items[3].tile, Tile::Hdr);
         l.move_item(99, 0);
         l.move_item(0, 99);
-        assert_eq!(l.items.len(), 26);
+        assert_eq!(l.items.len(), 32);
     }
 
     /// Drops every tile on every cell, in windows of several sizes.
     #[test]
     fn a_dropped_tile_lands_where_it_was_dropped() {
         for (w, h) in [FIRST_SIZE, (580.0, 480.0), (900.0, 700.0), (300.0, 300.0)] {
-            for from in 0..26 {
-                let start = Layout::default();
+            for from in 0..32 {
+                // With tiles of one size, a tile lands exactly where it is dropped.
+                let mut start = Layout::default();
+                (0..32).for_each(|i| start.set_wide(i, true));
                 let g = Grid::fit(w, h, &start, false);
                 for target in start.place(&g, false) {
                     let mut l = start.clone();
@@ -329,20 +370,32 @@ mod tests {
         l.set_wide(4, false);
         assert_eq!(Layout::from_text(&l.to_text()), l);
         let fixed = Layout::from_text("wifi:s,bogus:w,wifi:w,,hdr");
-        assert_eq!(fixed.items.len(), 26);
+        assert_eq!(fixed.items.len(), 32);
         assert_eq!(fixed.items[0], Item { tile: Tile::Wifi, wide: false });
-        assert_eq!(fixed.items[1], Item { tile: Tile::Hdr, wide: true });
+        assert!(ALL.into_iter().all(|t| fixed.items.iter().filter(|i| i.tile == t).count() == 1));
         assert_eq!(Layout::from_text(""), Layout::default());
     }
 
     #[test]
     fn an_untouched_old_order_becomes_the_new_one() {
-        let mut codes: Vec<Tile> = ALL.to_vec();
+        let mut codes: Vec<Tile> = ALL.into_iter().filter(|t| *t as u8 <= 26).collect();
         codes.sort_by_key(|t| *t as u8);
         let mut old = Layout { items: codes.into_iter().map(|tile| Item { tile, wide: true }).collect() };
         assert_eq!(Layout::from_text(&old.to_text()), Layout::default());
+        let second =
+            "hdr:w,refresh:w,contrast:w,dark:w,mutemic:w,bluetooth:w,awake:w,performance:w,taskbar:w,hidden:w,\
+                      wifi:w,dnd:w,tint:w,energysaver:w,shutdown:w,currency:w,camera:w,micdevice:w,speakerdevice:w,\
+                      extensions:w,desktopicons:w,lanwifi:w,metered:w,ethernet:w,mouseaccel:w,animations:w";
+        assert_eq!(Layout::from_text(second), Layout::default());
+        // Somebody's own order stays, and the new tiles join it as a group.
         old.set_wide(3, false);
-        assert_eq!(Layout::from_text(&old.to_text()), old);
+        old.move_item(9, 0);
+        let read = Layout::from_text(&old.to_text());
+        let kept: Vec<Item> = read.items.iter().copied().filter(|i| i.tile as u8 <= 26).collect();
+        assert_eq!(kept, old.items);
+        use Tile::*;
+        let group: Vec<Tile> = read.items[..7].iter().map(|i| i.tile).collect();
+        assert_eq!(group, [Hidden, Clock, Language, Clock2, Clock3, Snip, Note]);
     }
 
     #[test]
@@ -351,6 +404,6 @@ mod tests {
         let p = l.place(&first(&l), false);
         assert_eq!(l.index_at(&p, 0, 0, 3), 1);
         assert_eq!(l.index_at(&p, 1, 0, 0), 10);
-        assert_eq!(l.index_at(&p, 2, 4, 3), 25);
+        assert_eq!(l.index_at(&p, 2, 4, 3), 31);
     }
 }

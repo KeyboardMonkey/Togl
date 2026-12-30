@@ -44,3 +44,8 @@ pub fn save_rates(text: &str) {
         let _ = write_atomic(&d.join("rates.txt"), text);
     }
 }
+
+/// Waits for a file that is being written, and lets nobody start another one.
+pub fn finish() {
+    std::mem::forget(SETTINGS.lock());
+}

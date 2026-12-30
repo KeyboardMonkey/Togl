@@ -83,6 +83,15 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
 
+      - name: Two languages and three keyboards
+        shell: powershell
+        run: |
+          $list = New-WinUserLanguageList en-US
+          $list[0].InputMethodTips.Add('0409:00020409')
+          $list.Add('de-DE')
+          Set-WinUserLanguageList $list -Force
+          Get-WinUserLanguageList | Format-List LanguageTag, InputMethodTips
+
       - name: Switches, helper and rates
         run: cargo test --locked --test windows -- --ignored --test-threads=1 --nocapture
 

@@ -10,6 +10,7 @@ use windows::Win32::System::Com::{CoCreateInstance, IServiceProvider, CLSCTX_ALL
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SW_SHOWNORMAL};
 
@@ -243,4 +244,40 @@ pub fn open_link(url: &'static str) {
     unsafe {
         ShellExecuteW(None, w!("open"), PCWSTR(url.as_ptr()), None, None, SW_SHOWNORMAL);
     }
+}
+
+/// Opens Windows' own screenshot tool, with the shortcut that Windows gives it.
+pub fn snip() -> Result<(), String> {
+    let key = |k: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: k,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                ..Default::default()
+            },
+        },
+    };
+    let keys = [VK_LWIN, VK_LSHIFT, VK_S];
+    let list: Vec<INPUT> =
+        keys.iter().map(|k| key(*k, false)).chain(keys.iter().rev().map(|k| key(*k, true))).collect();
+    if unsafe { SendInput(&list, size_of::<INPUT>() as i32) } == list.len() as u32 {
+        Ok(())
+    } else {
+        Err("Windows refused".into())
+    }
+}
+
+/// Opens the notes app that comes with Windows.
+pub fn sticky_notes() -> Result<(), String> {
+    let app = w!(r"shell:AppsFolder\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App");
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        // The tile says what went wrong, so Windows need not.
+        fMask: SEE_MASK_FLAG_NO_UI,
+        lpFile: app,
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|_| "Not on this PC".into())
 }

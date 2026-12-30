@@ -37,7 +37,8 @@ pub fn valid_name(random: &str) -> bool {
     random.len() == 32 && random.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn image(process: HANDLE) -> Option<String> {
+/// The full path of a program, in small letters.
+pub fn image(process: HANDLE) -> Option<String> {
     let mut buf = vec![0u16; 32768];
     let mut len = buf.len() as u32;
     unsafe { QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).ok()? };

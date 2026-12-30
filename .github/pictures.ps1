@@ -95,7 +95,19 @@ function Tiles {
     @($line.Substring(7).Split(','))
 }
 
+# An older version is running when the new one starts.
+$old = Get-ChildItem test-version\*.exe -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1
+if ($old) {
+    $before = Start-Process $old.FullName -PassThru
+    Start-Sleep -Seconds 5
+}
+$clock = [Diagnostics.Stopwatch]::StartNew()
 $togl = Start-Process $Exe -ArgumentList '--again' -PassThru
+if ($old) {
+    [void]$before.WaitForExit(15000)
+    "$($old.Name) ended after $($clock.ElapsedMilliseconds) ms"
+    Check 'a new version replaces the running old one' ($before.HasExited -and -not $togl.HasExited)
+}
 Start-Sleep -Seconds 6
 $window = [Win]::FindWindow('ToglPanel', 'Togl')
 if ($window -eq [IntPtr]::Zero) { "Togl has no window. Exit code: $($togl.ExitCode)"; exit 1 }
@@ -144,6 +156,17 @@ Check 'a tile is carried to the next page' ([array]::IndexOf((Tiles), $carried) 
 Save 'arrange-page-2'
 Click -93 25
 
+# The grip in the corner while tiles are arranged.
+Click -93 25
+$p = Place
+Drag @(($p.X + $p.W - 14), ($p.Y + $p.H - 14)) @(($p.X + $p.W + 166), ($p.Y + $p.H - 14))
+$q = Place
+Check 'the window becomes wider while arranging' ([Math]::Abs($q.W - $p.W - 180) -lt 6)
+Save 'arrange-wide'
+$p = Place
+Drag @(($p.X + $p.W - 14), ($p.Y + $p.H - 14)) @(($p.X + $p.W - 194), ($p.Y + $p.H - 14))
+Click -93 25
+
 # Moving and resizing the window.
 Drag (Point 150 25) @(190, 45)
 $q = Place
@@ -157,6 +180,11 @@ Save 'all-on-one-page'
 Size 300 300
 Save 'small'
 Size 392 486
+
+# A new copy started again from the same file only shows the window.
+$second = Start-Process $Exe -ArgumentList '--again' -PassThru
+[void]$second.WaitForExit(5000)
+Check 'the same copy does not start twice' ($second.HasExited -and -not $togl.HasExited)
 
 # Closing and coming back.
 Click -27 25
@@ -199,5 +227,25 @@ Check 'the second first start sets both again' ((Get-ItemProperty $runKey).Togl 
 Click -109 -25
 Check 'Undo takes the start with Windows back' (-not (Get-ItemProperty $runKey).Togl)
 Check 'Undo lets go of the icon' ((Get-ItemProperty $icon.PSPath).IsPromoted -eq 0)
+
+# The tiles that open something, on the second page of a fresh start.
+Click 196 -25
+Save 'tiles'
+Start-Sleep -Milliseconds 900
+Save 'tiles-later'
+Click 290 154
+Save 'language'
+Click 60 218
+Screen 'cities'
+[Windows.Forms.SendKeys]::SendWait('{ESC}')
+Click 335 218
+Start-Sleep -Seconds 2
+Save 'note'
+$had = (Get-Process).Id
+Click 245 218
+Start-Sleep -Seconds 5
+Check 'Togl hides for a screenshot' (-not [Win]::IsWindowVisible($window))
+"started: $((Get-Process | Where-Object { $_.Id -notin $had }).Name -join ', ')"
+Screen 'snip'
 $togl | Stop-Process
 if ($failed) { "$($failed.Count) checks failed"; exit 1 }

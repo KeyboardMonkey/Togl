@@ -22,7 +22,7 @@ pub fn add(hwnd: HWND) {
     let mut d = data(hwnd);
     d.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
     d.uCallbackMessage = WM_TRAY;
-    for (to, from) in d.szTip.iter_mut().zip(wide("Togl")) {
+    for (to, from) in d.szTip.iter_mut().zip(wide(concat!("Togl ", env!("CARGO_PKG_VERSION")))) {
         *to = from;
     }
     unsafe {

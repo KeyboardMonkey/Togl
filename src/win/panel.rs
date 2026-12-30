@@ -2,7 +2,7 @@
 
 use super::gfx::{Align, Canvas, Color, Font, Gfx, Palette, Rect};
 use super::worker::{Cmd, Event, Workers};
-use super::{audio::Endpoint, brightness::Level, helper, power, store, system};
+use super::{audio::Endpoint, brightness::Level, clock, helper, language, power, store, system};
 use crate::currency::{self, Rates};
 use crate::icons;
 use crate::layout::{Grid, Item, Layout, Placed, FOOTER, GAP, PAD, TOP};
@@ -18,6 +18,8 @@ const SUB_H: f32 = 44.0;
 /// Heights of the converter and of the question before it.
 const MONEY_H: f32 = 104.0;
 const ASK_H: f32 = 120.0;
+/// Room for the version in the line about Togl, longer for a test version.
+const VERSION_W: f32 = if env!("CARGO_PKG_VERSION").len() > 6 { 74.0 } else { 38.0 };
 const SITE: &str = "https://ishaqzafar.com";
 const HOME: &str = "https://togl.bukhari.dev";
 const HOUR: u64 = 60 * 60 * 1000;
@@ -76,6 +78,10 @@ pub enum Effect {
     },
     Confirm(Tile, String),
     ConfirmReset,
+    PickCity(Tile),
+    NextLanguage,
+    Snip,
+    Note,
     Open(&'static str),
     /// Takes back what the first start set.
     UndoFirstStart,
@@ -148,6 +154,7 @@ pub struct Panel {
     rates_tried: Option<u64>,
     awake: bool,
     tint: bool,
+    language: State,
     timer: Option<Timer>,
     hits: Vec<(Hit, Rect)>,
 }
@@ -195,6 +202,7 @@ impl Panel {
             rates_tried: None,
             awake: false,
             tint: false,
+            language: State::unknown(),
             timer: None,
             hits: Vec::new(),
         };
@@ -218,8 +226,17 @@ impl Panel {
         self.hit(x, y).is_none()
     }
 
+    /// Whether a running clock is on the page that is shown.
+    pub fn shows_time(&self) -> bool {
+        self.visible && self.on_page().iter().any(|(p, _)| self.face(p.tile).is_some())
+    }
+
     pub fn over_link(&self) -> bool {
         matches!(self.hover, Some(Hit::Author | Hit::Source | Hit::Home))
+    }
+
+    pub fn arranging(&self) -> bool {
+        self.edit
     }
 
     pub fn dark(&self) -> bool {
@@ -385,7 +402,7 @@ impl Panel {
         }
         hits.push((Hit::About, Rect::new(PAD - 5.0, y, 28.0, 28.0)));
         if self.about {
-            let mut x = PAD + 70.0;
+            let mut x = PAD + 32.0 + VERSION_W;
             for (hit, w) in [(Hit::Author, 84.0), (Hit::Source, 30.0), (Hit::Home, 108.0)] {
                 hits.push((hit, Rect::new(x, y, w, 28.0)));
                 x += w + 4.0;
@@ -410,7 +427,7 @@ impl Panel {
         self.repaint();
     }
 
-    fn repaint(&self) {
+    pub fn repaint(&self) {
         if self.visible {
             unsafe {
                 let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(self.hwnd), None, false);
@@ -445,10 +462,24 @@ impl Panel {
                 Some(t) => State::new(Kind::On, logic::countdown(t.ends.saturating_sub(now()).div_ceil(1000))),
                 None => State::on_off(false),
             },
+            Tile::Clock | Tile::Clock2 | Tile::Clock3 => State::new(Kind::Off, "Click to pick a city"),
+            Tile::Language => self.language.clone(),
+            Tile::Snip => State::new(Kind::Off, "Select an area"),
+            Tile::Note => State::new(Kind::Off, "Opens Sticky Notes"),
             t if t.needs_admin() && !self.unlocked => {
                 State::unavailable(if self.unlocking { "Waiting for admin" } else { "Needs admin" })
             }
             t => self.states.get(&t).cloned().unwrap_or_else(State::unknown),
+        }
+    }
+
+    /// What a clock shows: the time, and the city or the date.
+    fn face(&self, tile: Tile) -> Option<(String, String)> {
+        match tile {
+            Tile::Clock => Some(clock::here()),
+            Tile::Clock2 => clock::there(store::get(|s| s.city2)?),
+            Tile::Clock3 => clock::there(store::get(|s| s.city3)?),
+            _ => None,
         }
     }
 
@@ -579,6 +610,7 @@ impl Panel {
         self.pointer = (-1.0, -1.0);
         self.hover = None;
         self.workers.poll(true);
+        self.language = language::state();
         self.ask_rates();
         self.refresh();
     }
@@ -610,6 +642,7 @@ impl Panel {
         self.notes.retain(|_, n| n.1 > t);
         self.pending.retain(|tile, since| tile.needs_admin() || t - *since < 20_000);
         self.workers.poll(count.is_multiple_of(4));
+        self.language = language::state();
         // The helper ends by itself after a while without a request.
         self.unlocked = self.unlocked && helper::unlocked();
         self.ask_rates();
@@ -653,6 +686,12 @@ impl Panel {
                 None if power::cancel_shutdown() => self.note(tile, "Shutdown cancelled"),
                 None => self.timer = Some(Timer { ends: now() + HOUR, final_minute: false }),
             },
+            // Windows' own clock has the alarms and timers.
+            Tile::Clock => self.effects.push(Effect::Open("ms-clock:")),
+            Tile::Clock2 | Tile::Clock3 => self.effects.push(Effect::PickCity(tile)),
+            Tile::Language => self.effects.push(Effect::NextLanguage),
+            Tile::Snip => self.effects.push(Effect::Snip),
+            Tile::Note => self.effects.push(Effect::Note),
             t if t.needs_admin() && !self.unlocked => self.unlock(),
             t => {
                 let kind = self.state(t).kind;
@@ -719,6 +758,22 @@ impl Panel {
 
     pub fn picked(&mut self, from: bool, code: &str) {
         store::change(|s| if from { s.from = code.into() } else { s.to = code.into() });
+        self.repaint();
+    }
+
+    pub fn picked_city(&mut self, tile: Tile, city: Option<&'static crate::cities::City>) {
+        store::change(|s| *(if tile == Tile::Clock2 { &mut s.city2 } else { &mut s.city3 }) = city);
+        self.repaint();
+    }
+
+    /// Something outside the panel is done; an error shows on its tile.
+    pub fn finished(&mut self, tile: Tile, result: Result<(), String>) {
+        if tile == Tile::Language {
+            self.language = language::state();
+        }
+        if let Err(e) = result {
+            self.note(tile, e);
+        }
         self.repaint();
     }
 
@@ -1020,6 +1075,9 @@ impl Panel {
         self.draw_sub(c, Section::Sound, y);
         self.draw_tiles(c);
         self.draw_footer(c);
+        if self.edit {
+            c.icon(icons::GRIP, self.grid.w - 20.0, self.grid.h - 20.0, 18.0, k.text);
+        }
         if self.keyboard {
             if let Some(r) = self.focus.and_then(|f| self.rect(f)) {
                 c.outline(r.grow(3.0), 9.0, 2.0, k.text);
@@ -1049,7 +1107,10 @@ impl Panel {
             _ => None,
         };
         let title = match named {
-            Some(t) => format!("{}: {}", t.label(), self.line(t)),
+            Some(t) => match self.face(t) {
+                Some((time, place)) => format!("{place}: {time}"),
+                None => format!("{}: {}", t.label(), self.line(t)),
+            },
             None => self.hint().unwrap_or(if self.edit { "Drag to move, pull to resize" } else { "Togl" }).into(),
         };
         let left = self.hits.iter().filter(|h| h.1.y < HEADER - 10.0).map(|h| h.1.x).fold(self.grid.w, f32::min);
@@ -1105,11 +1166,11 @@ impl Panel {
         c.icon(icon, x, y + h / 2.0 - 9.0, 18.0, k.text);
         let Some(value) = self.volume(bar) else {
             let why = if matches!(bar, Bar::Light(_)) {
-                "No screen with adjustable brightness"
+                "No access. Is DDC/CI on in the screen's menu?"
             } else {
                 "No playback device"
             };
-            c.text(why, Font::Text, Align::Left, Rect::new(x + 28.0, y, 280.0, h), k.soft);
+            c.text(why, Font::Text, Align::Left, Rect::new(x + 28.0, y, self.inner() - 28.0, h), k.soft);
             return;
         };
         let Some(r) = self.rect(Hit::Bar(bar)) else { return };
@@ -1203,7 +1264,8 @@ impl Panel {
             c.icon(icons::INFO, r.x + 6.0, r.y + 6.0, 16.0, k.soft);
         }
         if let Some(r) = self.rect(Hit::Author) {
-            c.text(env!("CARGO_PKG_VERSION"), Font::Text, Align::Left, Rect::new(PAD + 32.0, r.y, 36.0, r.h), k.soft);
+            let place = Rect::new(PAD + 30.0, r.y, VERSION_W - 2.0, r.h);
+            c.text(env!("CARGO_PKG_VERSION"), Font::Text, Align::Left, place, k.soft);
         }
         for (hit, text) in [(Hit::Author, "Syed Bokhari"), (Hit::Home, "togl.bukhari.dev")] {
             let Some(r) = self.rect(hit) else { continue };
@@ -1316,8 +1378,22 @@ impl Panel {
             c.icon(icon, r.x + 12.0, top, size, text);
             let left = r.x + 23.0 + size;
             let w = r.x + r.w - 8.0 - left;
-            c.text(item.tile.label(), Font::Strong, Align::Left, Rect::new(left, mid - 18.0, w, 18.0), text);
-            c.text(&self.line(item.tile), Font::Text, Align::Left, Rect::new(left, mid, w, 17.0), soft);
+            if let Some((time, place)) = self.face(item.tile) {
+                c.text(&time, Font::Large, Align::Left, Rect::new(left, mid - 22.0, w, 23.0), text);
+                c.text(&place, Font::Text, Align::Left, Rect::new(left, mid + 1.0, w, 17.0), soft);
+            } else {
+                c.text(item.tile.label(), Font::Strong, Align::Left, Rect::new(left, mid - 18.0, w, 18.0), text);
+                c.text(&self.line(item.tile), Font::Text, Align::Left, Rect::new(left, mid, w, 17.0), soft);
+            }
+        } else if let Some((time, place)) = self.face(item.tile) {
+            let inside = r.grow(-3.0);
+            // With AM and PM the time is longer.
+            let font = if time.len() > 8 { Font::Strong } else { Font::Title };
+            c.text(&time, font, Align::Center, Rect { y: mid - 19.0, h: 20.0, ..inside }, text);
+            c.text(&place, Font::Text, Align::Center, Rect { y: mid + 1.0, h: 17.0, ..inside }, soft);
+        } else if let Some(caption) = item.tile.caption() {
+            c.icon(icon, r.x + (r.w - size) / 2.0, top - 8.0, size, text);
+            c.text(caption, Font::Text, Align::Center, Rect { y: mid + 7.0, h: 17.0, ..r.grow(-2.0) }, soft);
         } else {
             c.icon(icon, r.x + (r.w - size) / 2.0, top, size, text);
         }

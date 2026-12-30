@@ -6,7 +6,9 @@
 
 use togl::proto::{Outcome, Request};
 use togl::tiles::{Kind, State, Tile};
-use togl::win::{audio, brightness, devices, display, helper, net, power, radio, rates, shell, system, tray, util};
+use togl::win::{
+    audio, brightness, clock, devices, display, helper, language, net, power, radio, rates, shell, system, tray, util,
+};
 use windows::core::{GUID, PCWSTR};
 use windows::Devices::Radios::RadioKind;
 
@@ -208,4 +210,58 @@ fn icon_paths_are_read_in_full() {
     assert_eq!(tray::full_path(r"D:\Togl\togl.exe").unwrap(), r"D:\Togl\togl.exe");
     assert_eq!(tray::full_path(r"{00000000-0000-0000-0000-000000000001}\togl.exe"), None);
     assert_eq!(tray::full_path("{togl.exe}"), None);
+}
+
+#[test]
+#[ignore = "needs a real Windows"]
+fn every_city_has_its_time() {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    let noon = |month| SYSTEMTIME { wYear: 2026, wMonth: month, wDay: 15, wHour: 12, ..Default::default() };
+    for c in &togl::cities::CITIES {
+        assert!(clock::local(c, &noon(1)).is_some(), "{} has no zone {}", c.name, c.zone);
+    }
+    // Minutes after UTC in January and in July.
+    for (city, winter, summer) in [
+        ("Berlin", 60, 120),
+        ("New York", -300, -240),
+        ("Karachi", 300, 300),
+        ("Delhi", 330, 330),
+        ("Sydney", 660, 600),
+        ("Tokyo", 540, 540),
+        ("UTC", 0, 0),
+    ] {
+        let c = togl::cities::find(city).unwrap();
+        for (month, minutes) in [(1, winter), (7, summer)] {
+            let t = clock::local(c, &noon(month)).unwrap();
+            let shown = (t.wDay as i32 - 15) * 1440 + (t.wHour as i32 - 12) * 60 + t.wMinute as i32;
+            assert_eq!(shown, minutes, "{city} in month {month}");
+        }
+        println!("{:?}", clock::there(c).unwrap());
+    }
+    println!("{:?}", clock::here());
+}
+
+/// The workflow adds a second language first.
+#[test]
+#[ignore = "changes Windows settings for a moment"]
+fn the_language_goes_round() {
+    let _com = util::Com::new();
+    let first = language::state();
+    println!("Language: {first:?}");
+    if first.kind == Kind::Unavailable {
+        return;
+    }
+    let mut seen = vec![first.text.clone()];
+    for _ in 0..10 {
+        language::next().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let now = language::state().text;
+        println!("then: {now}");
+        if now == first.text {
+            assert!(seen.len() > 1, "the language did not change");
+            return;
+        }
+        seen.push(now);
+    }
+    panic!("never came back to {}", first.text);
 }

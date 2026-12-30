@@ -1,5 +1,6 @@
 //! The settings file: `%APPDATA%\Togl\settings.ini`, plain `name=value` lines.
 
+use crate::cities::{self, City};
 use crate::layout::{Layout, FIRST_SIZE, SMALLEST};
 use std::path::Path;
 
@@ -31,6 +32,9 @@ pub struct Settings {
     /// Whether Togl keeps its icon visible: yes once it has told Windows so, no
     /// once the user took that back.
     pub icon_kept: Option<bool>,
+    /// The cities of the second and third clock.
+    pub city2: Option<&'static City>,
+    pub city3: Option<&'static City>,
 }
 
 impl Default for Settings {
@@ -51,6 +55,8 @@ impl Default for Settings {
             set_up: false,
             welcomed: false,
             icon_kept: None,
+            city2: None,
+            city3: None,
         }
     }
 }
@@ -86,6 +92,8 @@ impl Settings {
                 "on_top" => s.on_top = v == "1",
                 "set_up" => s.set_up = v == "1",
                 "welcomed" => s.welcomed = v == "1",
+                "city2" => s.city2 = cities::find(v),
+                "city3" => s.city3 = cities::find(v),
                 "icon_kept" => s.icon_kept = Some(v == "1"),
                 _ => {}
             }
@@ -119,6 +127,11 @@ impl Settings {
         );
         if let Some(v) = self.icon_kept {
             t += &format!("icon_kept={}\r\n", v as u8);
+        }
+        for (key, city) in [("city2", self.city2), ("city3", self.city3)] {
+            if let Some(c) = city {
+                t += &format!("{key}={}\r\n", c.name);
+            }
         }
         t
     }
@@ -167,6 +180,8 @@ mod tests {
         s.set_up = true;
         s.welcomed = true;
         s.wifi_owed = true;
+        s.city2 = cities::find("New York");
+        s.city3 = cities::find("Tokyo");
         for kept in [None, Some(true), Some(false)] {
             s.icon_kept = kept;
             assert_eq!(Settings::parse(&s.to_text()), s);
@@ -175,8 +190,9 @@ mod tests {
 
     #[test]
     fn damage_falls_back_to_defaults() {
-        let s =
-            Settings::parse("\u{0}\nlayout\namount=abc\nfrom=XXX\nsaver_before=900\nmode_before=7,1\nat=1\nsize=NaN,3");
+        let s = Settings::parse(
+            "\u{0}\nlayout\namount=abc\nfrom=XXX\nsaver_before=900\nmode_before=7,1\nat=1\nsize=NaN,3\ncity2=Atlantis",
+        );
         assert_eq!(s, Settings::default());
         for size in ["5,900", "900,5", "inf,900", "900", "1e9,900"] {
             assert_eq!(Settings::parse(&format!("size={size}")).size, FIRST_SIZE);

@@ -29,13 +29,19 @@ pub enum Tile {
     Metered,
     EnergySaver,
     Dnd,
+    Clock,
+    Clock2,
+    Clock3,
+    Language,
+    Snip,
+    Note,
 }
 
 use Tile::*;
 
 /// Every tile, in the order of a fresh start: what most people use most often
 /// comes first.
-pub const ALL: [Tile; 26] = [
+pub const ALL: [Tile; 32] = [
     Hdr,
     Refresh,
     Contrast,
@@ -46,12 +52,18 @@ pub const ALL: [Tile; 26] = [
     Performance,
     Taskbar,
     Hidden,
+    Clock,
+    Language,
+    Clock2,
+    Clock3,
+    Snip,
+    Note,
     Wifi,
     Dnd,
     Tint,
-    EnergySaver,
-    Shutdown,
     Currency,
+    Shutdown,
+    EnergySaver,
     Camera,
     MicDevice,
     SpeakerDevice,
@@ -94,6 +106,12 @@ impl Tile {
             Metered => "metered",
             EnergySaver => "energysaver",
             Dnd => "dnd",
+            Clock => "clock",
+            Clock2 => "clock2",
+            Clock3 => "clock3",
+            Language => "language",
+            Snip => "snip",
+            Note => "note",
         }
     }
 
@@ -133,7 +151,28 @@ impl Tile {
             Metered => "Metered Wi-Fi",
             EnergySaver => "Energy saver",
             Dnd => "Do not disturb",
+            Clock => "Clock",
+            Clock2 => "Second clock",
+            Clock3 => "Third clock",
+            Language => "Language",
+            Snip => "Screenshot",
+            Note => "Quick note",
         }
+    }
+
+    /// The words under the icon of a small tile, for tiles that are no switches.
+    pub fn caption(self) -> Option<&'static str> {
+        match self {
+            Clock2 | Clock3 => Some("Add city"),
+            Snip => Some("Screenshot"),
+            Note => Some("Note"),
+            _ => None,
+        }
+    }
+
+    /// Small on a fresh start.
+    pub fn starts_small(self) -> bool {
+        matches!(self, Clock2 | Clock3 | Snip | Note)
     }
 
     /// The four switches that only the admin helper can carry out.
@@ -200,7 +239,7 @@ mod tests {
         }
         assert_eq!(Tile::from_key("nope"), None);
         assert_eq!(Tile::from_code(0), None);
-        assert_eq!(Tile::from_code(27), None);
+        assert_eq!(Tile::from_code(33), None);
     }
 
     #[test]

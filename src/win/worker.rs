@@ -136,6 +136,7 @@ fn group_of(tile: Tile) -> Option<Group> {
         Tile::Dnd => Group::Dnd,
         // These live in the window's own thread.
         Awake | Shutdown | Tint | LanWifi | Currency => return None,
+        Clock | Clock2 | Clock3 | Language | Snip | Tile::Note => return None,
     })
 }
 
@@ -187,7 +188,7 @@ fn read(tile: Tile) -> State {
         Tile::MuteMic => audio::mics(),
         Tile::Camera | Tile::MicDevice | Tile::SpeakerDevice | Tile::Ethernet => devices::state(tile),
         Tile::Dnd => system::dnd(),
-        Tile::Awake | Tile::Shutdown | Tile::Tint | Tile::LanWifi | Tile::Currency => State::unknown(),
+        _ => State::unknown(),
     }
 }
 
@@ -255,7 +256,7 @@ fn set(tile: Tile, on: bool) -> Result<(), String> {
             helper::send(Request { tile, on })?.message().map_or(Ok(()), |m| Err(m.into()))
         }
         Tile::Dnd => system::set_dnd(on),
-        Tile::Awake | Tile::Shutdown | Tile::Tint | Tile::LanWifi | Tile::Currency => Ok(()),
+        _ => Ok(()),
     }
 }
 

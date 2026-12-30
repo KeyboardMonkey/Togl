@@ -19,8 +19,27 @@ pub const RESET: &str = "M5 12a7 7 0 1 0 2.5-5.4M5 4v4h4";
 pub const INFO: &str = "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M12 11v5M12 8v0.1";
 pub const COPYLEFT: &str = "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M9.3 9.2a4 4 0 1 1 0 5.6";
 
-pub const OTHERS: [&str; 15] =
-    [SPEAKER, SPEAKER_MUTED, MIC, MIC_MUTED, SUN, PIN, PENCIL, CHECK, DOWN, UP, SWAP, CLOSE, RESET, INFO, COPYLEFT];
+/// The corner to pull while tiles are arranged.
+pub const GRIP: &str = "M21 9L9 21M21 14l-7 7M21 19l-2 2";
+
+pub const OTHERS: [&str; 16] = [
+    SPEAKER,
+    SPEAKER_MUTED,
+    MIC,
+    MIC_MUTED,
+    SUN,
+    PIN,
+    PENCIL,
+    CHECK,
+    DOWN,
+    UP,
+    SWAP,
+    CLOSE,
+    RESET,
+    INFO,
+    COPYLEFT,
+    GRIP,
+];
 
 pub fn tile(t: Tile) -> &'static str {
     match t {
@@ -49,6 +68,10 @@ pub fn tile(t: Tile) -> &'static str {
         Tile::Tint => "M16 14.5a4 4 0 1 0-8 0M12 4v3M4.5 14.5h1M18.5 14.5h1M6.5 8l1.2 1.2M17.5 8l-1.2 1.2M3 18.5h18",
         Tile::Metered => "M4 18V8M9.3 18v-6M14.7 18v-9M20 18V5",
         Tile::EnergySaver => "M4 8h13v9H4zM17 11h3v3h-3M7 14.5c0-3 2-4 6-4c0 3-2 4.5-4.5 4.5",
+        Tile::Clock | Tile::Clock2 | Tile::Clock3 => "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M12 7v5l3.5 2",
+        Tile::Language => "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M3.5 12h17M12 3.5C9.3 6 8.3 9 8.3 12C8.3 15 9.3 18 12 20.5C14.7 18 15.7 15 15.7 12C15.7 9 14.7 6 12 3.5",
+        Tile::Snip => "M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M12 9v6M9 12h6",
+        Tile::Note => "M6 4h12a2 2 0 0 1 2 2v8l-6 6H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M20 14h-4a2 2 0 0 0-2 2v4M8 9h8M8 13h4",
         Tile::Dnd => "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M8 12h8",
     }
 }

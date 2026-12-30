@@ -2,10 +2,12 @@
 
 pub mod audio;
 pub mod brightness;
+pub mod clock;
 pub mod devices;
 pub mod display;
 pub mod gfx;
 pub mod helper;
+pub mod language;
 pub mod net;
 pub mod panel;
 pub mod power;
@@ -19,6 +21,7 @@ pub mod util;
 pub mod worker;
 
 use crate::layout::SMALLEST;
+use crate::tiles::Tile;
 use panel::{Effect, Panel};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -31,9 +34,10 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::NetworkManagement::IpHelper::MIB_NOTIFICATION_TYPE;
 use windows::Win32::NetworkManagement::IpHelper::{NotifyIpInterfaceChange, MIB_IPINTERFACE_ROW};
 use windows::Win32::Networking::WinSock::AF_UNSPEC;
+use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -46,12 +50,15 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 const CLASS: PCWSTR = w!("ToglPanel");
 const WM_SHOW: u32 = WM_APP + 3;
 const WM_NETWORK: u32 = WM_APP + 4;
+/// Another copy of Togl takes over.
+const WM_MAKE_WAY: u32 = WM_APP + 5;
 
 const T_POLL: usize = 1;
 const T_SECOND: usize = 2;
 const T_EDGE: usize = 3;
 const T_NETWORK: usize = 4;
 const T_ICON: usize = 5;
+const T_CLOCK: usize = 6;
 
 thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
@@ -105,13 +112,25 @@ pub fn run() {
     unsafe {
         let _mutex = CreateMutexW(None, false, w!("Local\\Togl-single-instance"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            if let Ok(other) = FindWindowW(CLASS, None) {
-                let mut pid = 0;
-                GetWindowThreadProcessId(other, Some(&mut pid));
+            let Ok(other) = FindWindowW(CLASS, None) else { return };
+            let mut pid = 0;
+            let thread = GetWindowThreadProcessId(other, Some(&mut pid));
+            let background = args.iter().any(|a| a == "--background");
+            if background || !is_other_copy(pid) {
                 let _ = AllowSetForegroundWindow(pid);
-                let _ = PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0));
+                if !background {
+                    let _ = PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0));
+                }
+                return;
             }
-            return;
+            if !replace(other, thread, pid) {
+                tray::tell(
+                    HWND::default(),
+                    "Another copy of Togl is still running.\n\n\
+                     Right-click its icon next to the clock, choose Exit, and start this one again.",
+                );
+                return;
+            }
         }
         if let Err(e) = start(args.iter().any(|a| a == "--background")) {
             tray::tell(HWND::default(), &format!("Togl could not start.\n\n{}", e.message()));
@@ -119,8 +138,41 @@ pub fn run() {
     }
 }
 
+/// Whether the running Togl is a different file, such as an older version.
+fn is_other_copy(pid: u32) -> bool {
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let process = util::Owned(process);
+        let (running, own) = (helper::image(process.0), helper::image(GetCurrentProcess()));
+        running.is_some() && running != own
+    }
+}
+
+/// Ends the running copy, so that the one the user has just started takes its
+/// place.
+fn replace(window: HWND, thread: u32, pid: u32) -> bool {
+    unsafe {
+        let rights = PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+        let Ok(process) = OpenProcess(rights, false, pid) else { return false };
+        let process = util::Owned(process);
+        let ended = |ms| WaitForSingleObject(process.0, ms) == WAIT_OBJECT_0;
+        let mut answer = 0;
+        SendMessageTimeoutW(window, WM_MAKE_WAY, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut answer));
+        // Giving Wi-Fi back can take it a few seconds.
+        if answer == 1 && ended(8000) {
+            return true;
+        }
+        // The first test versions do not know that message.
+        tray::remove(window);
+        let _ = PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0));
+        ended(2000) || TerminateProcess(process.0, 0).is_ok() && ended(2000)
+    }
+}
+
 unsafe fn start(background: bool) -> windows::core::Result<()> {
     unsafe {
+        // The keyboard language is read and switched from this thread.
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let module = GetModuleHandleW(None)?;
         let class = WNDCLASSW {
             lpfnWndProc: Some(window),
@@ -176,6 +228,10 @@ unsafe fn start(background: bool) -> windows::core::Result<()> {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        // Everything is saved and given back. Without this, a thread that waits
+        // for a slow screen or device could keep Togl alive.
+        store::finish();
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
         Ok(())
     }
 }
@@ -214,7 +270,15 @@ fn part(hwnd: HWND, screen: POINT) -> u32 {
     unsafe {
         let _ = GetWindowRect(hwnd, &mut r);
     }
-    let edge = (6 * unsafe { GetDpiForWindow(hwnd) } / 96) as i32;
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    let edge = (6 * dpi / 96) as i32;
+    if with(|p| p.arranging()) == Some(true) {
+        // The corner that the drawing shows then.
+        let grip = (22 * dpi / 96) as i32;
+        if screen.x >= r.right - grip && screen.y >= r.bottom - grip {
+            return HTBOTTOMRIGHT;
+        }
+    }
     let (left, right) = (screen.x < r.left + edge, screen.x >= r.right - edge);
     let (top, bottom) = (screen.y < r.top + edge, screen.y >= r.bottom - edge);
     match (left, right, top, bottom) {
@@ -357,12 +421,14 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
             WM_SIZE => {
                 if wp.0 as u32 == SIZE_MINIMIZED {
                     let _ = KillTimer(Some(hwnd), T_POLL);
+                    let _ = KillTimer(Some(hwnd), T_CLOCK);
                 } else {
                     let size = point(lp);
                     let dpi = GetDpiForWindow(hwnd) as f32 / 96.0;
                     with(|p| p.resized(size.x, size.y, dpi));
                     if with(|p| p.visible) == Some(true) {
                         SetTimer(Some(hwnd), T_POLL, 1500, None);
+                        clock_tick(hwnd);
                     }
                 }
                 done
@@ -373,6 +439,14 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                         let n = TICKS.get().wrapping_add(1);
                         TICKS.set(n);
                         with(|p| p.tick(n));
+                    }
+                    T_CLOCK => {
+                        clock_tick(hwnd);
+                        with(|p| {
+                            if p.shows_time() {
+                                p.repaint();
+                            }
+                        });
                     }
                     T_SECOND => {
                         with(|p| p.second());
@@ -475,6 +549,15 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                 PostQuitMessage(0);
                 done
             }
+            WM_MAKE_WAY if wp.0 == 0 => {
+                // The other copy gets its answer first.
+                let _ = PostMessageW(Some(hwnd), WM_MAKE_WAY, WPARAM(1), LPARAM(0));
+                Some(LRESULT(1))
+            }
+            WM_MAKE_WAY => {
+                exit(hwnd);
+                done
+            }
             m if m == TASKBAR_CREATED.get() && m != 0 => {
                 tray::add(hwnd);
                 done
@@ -524,6 +607,21 @@ fn effects(hwnd: HWND) {
                     let yes = modal(|| tray::ask(hwnd, &text));
                     with(|p| p.confirmed(tile, yes));
                 }
+                Effect::PickCity(tile) => pick_city(hwnd, tile),
+                Effect::NextLanguage => {
+                    let result = language::next();
+                    with(|p| p.finished(Tile::Language, result));
+                }
+                Effect::Snip => {
+                    // Togl itself does not belong in the picture.
+                    hide(hwnd);
+                    let result = shell::snip();
+                    with(|p| p.finished(Tile::Snip, result));
+                }
+                Effect::Note => {
+                    let result = shell::sticky_notes();
+                    with(|p| p.finished(Tile::Note, result));
+                }
                 Effect::ConfirmReset => {
                     if modal(|| tray::ask(hwnd, "Put all tiles back to their first order and size?")) {
                         with(|p| p.reset_layout());
@@ -563,6 +661,31 @@ fn pick_currency(hwnd: HWND, from: bool) {
     }
 }
 
+fn pick_city(hwnd: HWND, tile: Tile) {
+    let current = store::get(|s| if tile == Tile::Clock2 { s.city2 } else { s.city3 });
+    let mut lines: Vec<Line> = crate::cities::CITIES
+        .iter()
+        .enumerate()
+        .map(|(i, c)| Line { id: i + 1, text: c.name.into(), checked: current == Some(c), column: i == 18 || i == 36 })
+        .collect();
+    if current.is_some() {
+        lines.push(Line::new(0, ""));
+        lines.push(Line::new(lines.len() + 1, "No clock"));
+    }
+    let none = lines.len();
+    let mut at = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut at);
+    }
+    match modal(|| tray::menu(hwnd, at, &lines)) {
+        0 => {}
+        n => {
+            let city = crate::cities::CITIES.get(n - 1).filter(|_| n < none);
+            with(|p| p.picked_city(tile, city));
+        }
+    }
+}
+
 fn tray_menu(hwnd: HWND, at: POINT) {
     let start = shell::starts_with_windows();
     let lines = [Line { checked: start, ..Line::new(1, "Start with Windows") }, Line::new(0, ""), Line::new(2, "Exit")];
@@ -591,6 +714,7 @@ fn hide(hwnd: HWND) {
     with(|p| p.hidden());
     unsafe {
         let _ = KillTimer(Some(hwnd), T_POLL);
+        let _ = KillTimer(Some(hwnd), T_CLOCK);
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
@@ -601,11 +725,21 @@ fn show(hwnd: HWND) {
         place(hwnd);
         unsafe {
             SetTimer(Some(hwnd), T_POLL, 1500, None);
+            clock_tick(hwnd);
         }
     }
     unsafe {
         let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
         let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// Wakes the clocks just after the next full second. Only runs while the window
+/// is open.
+fn clock_tick(hwnd: HWND) {
+    unsafe {
+        let past = windows::Win32::System::SystemInformation::GetLocalTime().wMilliseconds as u32;
+        SetTimer(Some(hwnd), T_CLOCK, 1000 - past.min(999) + 5, None);
     }
 }
 
