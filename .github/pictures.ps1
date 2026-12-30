@@ -138,7 +138,7 @@ Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $afte
 Drag (Point 190 154) (Point 110 154)
 Check 'a tile becomes small' ((Tiles)[0].EndsWith(':s'))
 Save 'arrange-small'
-$carried = (Tiles)[4]
+$carried = (Tiles)[3]
 Drag (Point 270 218) (Point -8 218) 1000
 Check 'a tile is carried to the next page' ([array]::IndexOf((Tiles), $carried) -ge 9)
 Save 'arrange-page-2'
