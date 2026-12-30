@@ -105,7 +105,11 @@ function write(t) {
   t.el.querySelector('small').textContent = bottom;
   if (!editing) t.el.setAttribute('aria-label', t.key.startsWith('clock') ? `${t.label}: ${top}, ${bottom}` : `${t.label}: ${bottom}`);
 }
-setInterval(() => { for (const t of [by.clock, by.clock2, by.clock3]) if (!t.el.hidden) write(t); }, 1000);
+// Ticks just after each full second, so that the clocks are never late.
+(function seconds() {
+  for (const t of [by.clock, by.clock2, by.clock3]) if (!t.el.hidden) write(t);
+  setTimeout(seconds, 1005 - (Date.now() % 1000));
+})();
 
 // What a tile changes on this page.
 const effects = {
