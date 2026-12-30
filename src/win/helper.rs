@@ -18,7 +18,7 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Pipes::*;
-use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
@@ -28,6 +28,9 @@ const PREFIX: &str = r"\\.\pipe\togl-";
 /// Read and write data and attributes, without the right to add another pipe
 /// under the same name.
 const CLIENT_ACCESS: u32 = 0x0012_019B;
+
+/// The helper ends after 15 minutes without a request.
+const IDLE: u32 = 15 * 60 * 1000;
 
 /// The random part of a pipe name: 32 hexadecimal digits.
 pub fn valid_name(random: &str) -> bool {
@@ -47,18 +50,29 @@ fn session(pid: u32) -> Option<u32> {
     Some(s)
 }
 
+fn sid_text(sid: PSID) -> Option<String> {
+    unsafe {
+        let mut s = PWSTR::null();
+        ConvertSidToStringSidW(sid, &mut s).ok()?;
+        let sid = s.to_string().ok();
+        let _ = LocalFree(Some(HLOCAL(s.0 as _)));
+        sid
+    }
+}
+
 /// The user who owns the desktop. With a separate admin account this differs
 /// from the account the helper runs under.
 fn desktop_user() -> Option<String> {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid)) };
+    // Windows may refuse a second account the look at Explorer's token. Then,
+    // and without Explorer, it is the user who is signed in to this session.
+    process_user(pid).or_else(session_user)
+}
+
+fn process_user(pid: u32) -> Option<String> {
     unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(GetShellWindow(), Some(&mut pid));
-        // Without Explorer, for example with another shell, the helper's own
-        // account is the only one it can trust.
-        let process = match pid {
-            0 => Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, GetCurrentProcessId()).ok()?),
-            pid => Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?),
-        };
+        let process = Owned(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?);
         let mut token = HANDLE::default();
         OpenProcessToken(process.0, TOKEN_QUERY, &mut token).ok()?;
         let token = Owned(token);
@@ -66,13 +80,49 @@ fn desktop_user() -> Option<String> {
         let mut len = 0;
         GetTokenInformation(token.0, TokenUser, Some(buf.as_mut_ptr() as _), size_of_val(&buf) as u32, &mut len)
             .ok()?;
-        let user = &*(buf.as_ptr() as *const TOKEN_USER);
-        let mut s = PWSTR::null();
-        ConvertSidToStringSidW(user.User.Sid, &mut s).ok()?;
-        let sid = s.to_string().ok();
-        let _ = LocalFree(Some(HLOCAL(s.0 as _)));
-        sid
+        sid_text((*(buf.as_ptr() as *const TOKEN_USER)).User.Sid)
     }
+}
+
+fn session_text(what: WTS_INFO_CLASS) -> Option<String> {
+    unsafe {
+        let mut s = PWSTR::null();
+        let mut len = 0;
+        WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, what, &mut s, &mut len).ok()?;
+        let out = s.to_string().ok();
+        WTSFreeMemory(s.0 as _);
+        out.filter(|s| !s.is_empty())
+    }
+}
+
+/// The user who is signed in to this session.
+pub fn session_user() -> Option<String> {
+    let account = wide(&format!("{}\\{}", session_text(WTSDomainName)?, session_text(WTSUserName)?));
+    let mut sid = [0u64; 16];
+    let mut size = size_of_val(&sid) as u32;
+    let mut domain = [0u16; 256];
+    let mut domain_len = domain.len() as u32;
+    let mut kind = SID_NAME_USE(0);
+    let sid = PSID(sid.as_mut_ptr() as _);
+    unsafe {
+        LookupAccountNameW(
+            None,
+            PCWSTR(account.as_ptr()),
+            Some(sid),
+            &mut size,
+            Some(PWSTR(domain.as_mut_ptr())),
+            &mut domain_len,
+            &mut kind,
+        )
+        .ok()?;
+    }
+    (kind == SidTypeUser).then(|| sid_text(sid))?
+}
+
+/// The user this process runs as. For tests.
+#[doc(hidden)]
+pub fn own_user() -> Option<String> {
+    process_user(std::process::id())
 }
 
 /// An event and the overlapped call that signals it.
@@ -173,12 +223,13 @@ fn serve_pipe(random: &str) -> Result<()> {
         }
         panel
     };
+    devices::tidy();
 
     loop {
         let mut message = [0u8; LEN];
         let mut wait = Wait::new()?;
         let started = unsafe { ReadFile(pipe.0, Some(&mut message), None, Some(&mut wait.io)) };
-        let n = wait.finish(pipe.0, started, Some(panel.0), INFINITE).ok_or_else(fail)?;
+        let n = wait.finish(pipe.0, started, Some(panel.0), IDLE).ok_or_else(fail)?;
         // One wrong message ends the helper.
         let request = Request::decode(&message[..n as usize]).ok_or_else(fail)?;
         let answer = devices::switch(request.tile, request.on).encode();
@@ -198,7 +249,12 @@ unsafe impl Send for Link {}
 
 pub fn unlocked() -> bool {
     // A held lock means a request is running, which needs a helper.
-    LINK.try_lock().map_or(true, |l| l.is_some())
+    let Ok(mut link) = LINK.try_lock() else { return true };
+    let alive = |l: &Link| unsafe { PeekNamedPipe(l.0 .0, None, 0, None, None, None).is_ok() };
+    if !link.as_ref().is_some_and(alive) {
+        *link = None;
+    }
+    link.is_some()
 }
 
 /// Shows Windows' admin prompt and connects to the helper it starts.

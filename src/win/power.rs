@@ -182,8 +182,8 @@ pub fn shut_down() -> Result<(), String> {
         .map_err(|_| REFUSED.into())
 }
 
-pub fn cancel_shutdown() {
-    unsafe {
-        let _ = AbortSystemShutdownW(None);
-    }
+/// Stops a shutdown whose notice is running. False when there is none.
+pub fn cancel_shutdown() -> bool {
+    // A freshly started Togl does not have the right switched on yet.
+    allow_shutdown().is_ok() && unsafe { AbortSystemShutdownW(None).is_ok() }
 }

@@ -557,6 +557,8 @@ impl Panel {
         self.notes.retain(|_, n| n.1 > t);
         self.pending.retain(|tile, since| tile.needs_admin() || t - *since < 20_000);
         self.workers.poll(count.is_multiple_of(4));
+        // The helper ends by itself after a while without a request.
+        self.unlocked = self.unlocked && helper::unlocked();
         self.ask_rates();
         self.repaint();
     }
@@ -590,8 +592,12 @@ impl Panel {
                 }
             }
             Tile::Shutdown => match self.timer.take() {
-                Some(t) if t.final_minute => power::cancel_shutdown(),
+                Some(t) if t.final_minute => {
+                    power::cancel_shutdown();
+                }
                 Some(_) => {}
+                // The notice of an earlier Togl, which ended before the PC did.
+                None if power::cancel_shutdown() => self.note(tile, "Shutdown cancelled"),
                 None => self.timer = Some(Timer { ends: now() + HOUR, final_minute: false }),
             },
             t if t.needs_admin() && !self.unlocked => self.unlock(),

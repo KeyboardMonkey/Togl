@@ -83,12 +83,20 @@ pub fn run() {
     }
     // The panel works without admin rights. Started with them, it hands over to
     // a normal copy of itself.
-    if helper::started_elevated() && !args.iter().any(|a| a == "--again") {
+    if helper::started_elevated() {
         let _com = util::Com::new();
         let exe = std::env::current_exe().unwrap_or_default();
-        if shell::start_unelevated(&exe.to_string_lossy(), "--again").is_ok() {
+        let again = args.iter().any(|a| a == "--again");
+        if !again && shell::start_unelevated(&exe.to_string_lossy(), "--again").is_ok() {
             return;
         }
+        // The panel never runs with admin rights without saying so.
+        tray::tell(
+            HWND::default(),
+            "Togl was started with admin rights and could not switch to a normal start.\n\n\
+             Start it with a double-click instead. Togl asks for admin rights when it needs them.",
+        );
+        return;
     }
     unsafe {
         let _mutex = CreateMutexW(None, false, w!("Local\\Togl-single-instance"));

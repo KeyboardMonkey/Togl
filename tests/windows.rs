@@ -167,3 +167,21 @@ fn slow_switches_stay_where_they_are_put() {
     }
     assert_eq!(looks(), before);
 }
+
+#[test]
+#[ignore = "announces a shutdown and cancels it at once"]
+fn a_shutdown_can_be_cancelled() {
+    assert!(!power::cancel_shutdown(), "a shutdown was already running");
+    power::shut_down().unwrap();
+    assert!(power::cancel_shutdown());
+    assert!(!power::cancel_shutdown());
+}
+
+#[test]
+#[ignore = "asks Windows who is signed in"]
+fn the_session_belongs_to_this_user() {
+    let user = helper::own_user();
+    assert!(user.is_some());
+    // Not printed, because it names an account.
+    assert!(helper::session_user() == user);
+}

@@ -164,7 +164,7 @@ pub fn set_tint(on: bool) -> Result<(), String> {
 // one; other open-source tools found and described it. Togl uses it only on
 // the builds it is known to work on, and reads every change back.
 const DND_CLASS: GUID = GUID::from_u128(0xF53321FA_34F8_4B7F_B9A3_361877CB94CF);
-const DND_BUILDS: std::ops::RangeInclusive<u32> = 22621..=26299;
+const DND_BUILDS: std::ops::RangeInclusive<u32> = 26100..=26299;
 const DND_OFF: PCWSTR = w!("Microsoft.QuietHoursProfile.Unrestricted");
 const DND_ON: PCWSTR = w!("Microsoft.QuietHoursProfile.PriorityOnly");
 

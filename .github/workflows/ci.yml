@@ -51,7 +51,7 @@ jobs:
       # Folder names of the build machine do not belong in the exe.
       - name: Release build
         run: |
-          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$env:GITHUB_WORKSPACE=."
+          $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-static -C control-flow-guard=yes --remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$env:GITHUB_WORKSPACE=."
           cargo build --locked --release
           New-Item -ItemType Directory out | Out-Null
           Copy-Item target\release\togl.exe out\togl-1.0.0.exe
@@ -59,6 +59,10 @@ jobs:
           "$hash  togl-1.0.0.exe" | Set-Content -Encoding ascii out\togl-1.0.0.exe.sha256
           Get-Content out\togl-1.0.0.exe.sha256
           (Get-Item out\togl-1.0.0.exe).Length
+
+      - name: Files beside the exe are not loaded
+        shell: powershell
+        run: .\.github\planted.ps1 -Exe out\togl-1.0.0.exe
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

@@ -60,7 +60,9 @@ If something is missing on your PC, its tile is grey and says why.
 
 Togl runs without admin rights. Only four switches need them: Camera, Mic device, Speaker device and Ethernet. They stay grey until you click **Unlock with admin** and confirm Windows' prompt.
 
-This starts a second, hidden copy of Togl with admin rights. It accepts eight-byte messages that name one of these four switches and on or off. It finds the devices by itself, has no window and no internet access, and ends together with the panel.
+This starts a second, hidden copy of Togl with admin rights. It accepts eight-byte messages that name one of these four switches and on or off. It finds the devices by itself, has no window and no internet access, and ends together with the panel, or after 15 minutes without a request.
+
+If you use these four switches, keep the exe in a folder that only administrators can change, such as `C:\Program Files\Togl`. In "Downloads", another program could replace it, and the next admin prompt would start that program.
 
 - A device that is off stays off after a restart, until you switch it on again. Without Togl, you can do that in Device Manager.
 - **Camera** leaves infrared cameras for Windows Hello on.
@@ -70,7 +72,7 @@ This starts a second, hidden copy of Togl with admin rights. It accepts eight-by
 
 ## Internet
 
-Togl connects to nothing until you turn on the currency switch and confirm. Then it gets one table of rates from [api.frankfurter.dev](https://frankfurter.dev), at most once a day. Your amount and your currencies stay on the PC. Windows itself may check that site's certificate online. Without a connection, Togl uses the last rates and shows their date.
+Togl connects to nothing until you turn on the currency switch and confirm. Then it gets one table of rates from [api.frankfurter.dev](https://frankfurter.dev), one successful download a day. After a failed one, it tries again every ten minutes while the panel is open. Your amount and your currencies stay on the PC. Windows itself may check that site's certificate online. Without a connection, Togl uses the last rates and shows their date.
 
 ## Good to know
 
@@ -78,7 +80,8 @@ Togl connects to nothing until you turn on the currency switch and confirm. Then
 - **Energy saver** works by raising the battery level at which Windows turns it on. Switch it off in Togl to put your own level back.
 - **Best performance** stays after Togl is closed. **Night tint**, **Keep awake** and the shutdown timer end with Togl, and Wi-Fi comes back if Togl had turned it off.
 - **Night tint** belongs to Togl. Windows offers no way to control its own Night light.
-- **Do not disturb** uses a part of Windows that Microsoft has not documented. It is available on the Windows 11 builds it is known to work on, and an update may end that.
+- **Do not disturb** uses a part of Windows that Microsoft has not documented. It is available on Windows 11 24H2 and 25H2 only, and an update may end that.
+- **Mute mic** mutes the microphones that are connected at that moment. One that you plug in later is live, and the tile then says "Partly muted".
 - **Brightness** needs a screen that can be controlled over its cable (DDC/CI). Some lock their brightness while HDR is on.
 - **Wi-Fi off on LAN** does not notice the cable when Hyper-V shares that adapter through an external switch.
 - The panel has no screen reader support yet.
@@ -88,6 +91,7 @@ Togl connects to nothing until you turn on the currency switch and confirm. Then
 1. Switch the camera, microphone, speaker and Ethernet back on if Togl turned them off.
 2. Right-click the icon, clear "Start with Windows" and choose "Exit".
 3. Delete the exe and the folder `%APPDATA%\Togl`.
+4. If you used the switches that need admin rights, delete the list of switched-off devices, in a terminal with admin rights: `reg delete HKLM\SOFTWARE\Togl /f`
 
 ## Build
 

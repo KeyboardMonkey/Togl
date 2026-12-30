@@ -89,6 +89,8 @@ fn sound(rate: f64) -> bool {
 impl Rates {
     fn add(&mut self, code: &str, per_euro: f64, date: &str) {
         let Some((code, _)) = CURRENCIES.iter().find(|(c, _)| *c == code) else { return };
+        // Whatever a table says, a euro is a euro.
+        let per_euro = if *code == *"EUR" { 1.0 } else { per_euro };
         if sound(per_euro) && is_date(date) && self.get(code).is_none() {
             self.list.push(Rate { code, per_euro, date: date.into() });
         }

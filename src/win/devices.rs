@@ -258,10 +258,31 @@ pub fn state(tile: Tile) -> State {
     }
 }
 
+/// Drops every device that somebody has switched on again outside Togl. Without
+/// this, Togl could later switch on a device that the user switched off in
+/// Windows on purpose. Returns what is left.
+fn forget_switched_on(tile: Tile) -> Vec<String> {
+    let before = remembered(tile);
+    let mut ours = before.clone();
+    // A device that waits for a restart still counts as on, but it is Togl's.
+    ours.retain(|i| !present(i).is_some_and(|d| is_on(d) && !needs_restart(d)));
+    if ours.len() != before.len() {
+        remember(tile, &ours);
+    }
+    ours
+}
+
+/// Runs once when the admin helper starts.
+pub fn tidy() {
+    for tile in [Tile::Camera, Tile::MicDevice, Tile::SpeakerDevice, Tile::Ethernet] {
+        forget_switched_on(tile);
+    }
+}
+
 /// Runs in the admin helper. Looks the devices up afresh and checks the class
 /// of each one directly before the call.
 pub fn switch(tile: Tile, on: bool) -> Outcome {
-    let mut ours = remembered(tile);
+    let mut ours = forget_switched_on(tile);
     let targets: Vec<String> = if on {
         ours.iter().filter(|i| present(i).is_some_and(|d| !is_on(d))).cloned().collect()
     } else {
