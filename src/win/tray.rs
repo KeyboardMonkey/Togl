@@ -1,8 +1,10 @@
 //! The icon next to the clock and its menu.
 
+use super::store;
 use super::util::{reg_dword, reg_keys, reg_set_dword, reg_string, wide};
-use windows::core::{w, PCWSTR};
+use windows::core::{w, GUID, PCWSTR};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Controls::{LoadIconMetric, LIM_SMALL};
@@ -61,18 +63,34 @@ const ICONS: &str = r"Control Panel\NotifyIconSettings";
 fn own_key() -> Option<String> {
     let exe = std::env::current_exe().ok()?.to_string_lossy().to_lowercase();
     reg_keys(HKEY_CURRENT_USER, ICONS).into_iter().map(|k| format!("{ICONS}\\{k}")).find(|key| {
-        let path = reg_string(HKEY_CURRENT_USER, key, "ExecutablePath").unwrap_or_default().to_lowercase();
-        // Known folders are written as an id in braces.
-        let rest = path.split_once('}').map_or(path.as_str(), |(_, rest)| rest);
-        !rest.is_empty() && exe.ends_with(rest)
+        let path = reg_string(HKEY_CURRENT_USER, key, "ExecutablePath").unwrap_or_default();
+        full_path(&path).is_some_and(|p| p.to_lowercase() == exe)
     })
+}
+
+/// Windows writes a known folder at the start of a path as its id in braces.
+pub fn full_path(path: &str) -> Option<String> {
+    let Some((id, rest)) = path.strip_prefix('{').and_then(|p| p.split_once('}')) else {
+        return Some(path.into());
+    };
+    let id = GUID::try_from(id).ok()?;
+    unsafe {
+        let folder = SHGetKnownFolderPath(&id, KF_FLAG_DEFAULT, None).ok()?;
+        let text = folder.to_string();
+        CoTaskMemFree(Some(folder.0 as _));
+        Some(text.ok()? + rest)
+    }
 }
 
 /// Keeps the icon visible next to the clock, unless the user has already
 /// decided about it. Returns false while Windows does not know the icon yet.
 pub fn keep_visible(hwnd: HWND) -> bool {
+    if store::get(|s| s.icon_kept) == Some(false) {
+        return true;
+    }
     let Some(key) = own_key() else { return false };
     if reg_dword(HKEY_CURRENT_USER, &key, "IsPromoted").is_none() && set_visible(&key, true) {
+        store::change(|s| s.icon_kept = Some(true));
         // The taskbar reads the switch when an icon arrives.
         remove(hwnd);
         add(hwnd);
@@ -84,9 +102,12 @@ fn set_visible(key: &str, on: bool) -> bool {
     reg_set_dword(HKEY_CURRENT_USER, key, "IsPromoted", on as u32)
 }
 
-/// Leaves it to Windows again to hide the icon behind the small arrow.
+/// Leaves it to Windows again to hide the icon behind the small arrow. A choice
+/// that Togl did not make stays as it is.
 pub fn let_go(hwnd: HWND) {
-    if own_key().is_some_and(|key| set_visible(&key, false)) {
+    let kept = store::get(|s| s.icon_kept) == Some(true);
+    store::change(|s| s.icon_kept = Some(false));
+    if kept && own_key().is_some_and(|key| set_visible(&key, false)) {
         remove(hwnd);
         add(hwnd);
     }

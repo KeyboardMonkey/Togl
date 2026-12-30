@@ -1181,7 +1181,13 @@ impl Panel {
     fn draw_footer(&self, c: &mut Canvas) {
         let k = self.colors;
         if let Some(b) = self.rect(Hit::Undo) {
-            let text = if super::util::build() >= 22000 {
+            let text = if !store::get(|s| s.set_up) {
+                "Put Togl in a folder on this PC, and it will start with Windows."
+            } else if !super::shell::starts_with_windows() {
+                "Togl does not start with Windows. Right-click its icon to change that."
+            } else if store::get(|s| s.icon_kept) == Some(false) {
+                "Togl starts with Windows."
+            } else if super::util::build() >= 22000 {
                 "Togl starts with Windows, and its icon stays visible next to the clock."
             } else {
                 "Togl starts with Windows. Drag its icon out from behind the small arrow to keep it visible."

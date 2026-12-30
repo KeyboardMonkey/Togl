@@ -2,11 +2,14 @@
 
 use super::util::{reg_delete, reg_first_byte, reg_set_string, reg_string, wide};
 use crate::tiles::State;
+use std::path::{Component, Path, Prefix};
 use windows::core::{w, Interface, BSTR, PCWSTR};
 use windows::Win32::Foundation::LPARAM;
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::{CoCreateInstance, IServiceProvider, CLSCTX_ALL, CLSCTX_LOCAL_SERVER};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SW_SHOWNORMAL};
 
@@ -180,9 +183,53 @@ pub fn set_start_with_windows(on: bool) -> bool {
     }
 }
 
+/// Whether the file will still be there, and nobody else's, at the next sign-in.
+/// A USB stick, a network folder or the folder for temporary files is no place
+/// to start a program from every day.
+pub fn is_lasting(exe: &Path) -> bool {
+    let Ok(exe) = exe.canonicalize() else { return false };
+    let Some(Component::Prefix(p)) = exe.components().next() else { return false };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = p.kind() else { return false };
+    let root = wide(&format!("{}:\\", letter as char));
+    let fixed = unsafe { GetDriveTypeW(PCWSTR(root.as_ptr())) } == DRIVE_FIXED;
+    fixed && !std::env::temp_dir().canonicalize().is_ok_and(|temp| exe.starts_with(temp))
+}
+
+fn this_copy_lasts() -> bool {
+    std::env::current_exe().is_ok_and(|exe| is_lasting(&exe))
+}
+
+/// What the first start does about "Start with Windows".
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FirstStart {
+    /// Togl starts with Windows now.
+    On,
+    /// The user decided about it before, and that stays.
+    AsBefore,
+    /// This copy lies in a place that may be gone tomorrow.
+    NotHere,
+}
+
+pub fn first_start() -> FirstStart {
+    let decided = reg_string(HKEY_CURRENT_USER, RUN, "Togl").is_some()
+        || reg_first_byte(HKEY_CURRENT_USER, APPROVED, "Togl").is_some();
+    if !this_copy_lasts() {
+        FirstStart::NotHere
+    } else if decided {
+        follow_this_copy();
+        FirstStart::AsBefore
+    } else {
+        set_start_with_windows(true);
+        FirstStart::On
+    }
+}
+
 /// After an update or a move, Windows should start the copy the user started
 /// last. Whether it starts one at all stays as it is.
 pub fn follow_this_copy() {
+    if !this_copy_lasts() {
+        return;
+    }
     if let (Some(old), Some(new)) = (reg_string(HKEY_CURRENT_USER, RUN, "Togl"), run_command()) {
         if old != new {
             reg_set_string(HKEY_CURRENT_USER, RUN, "Togl", &new);

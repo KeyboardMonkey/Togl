@@ -6,7 +6,7 @@
 
 use togl::proto::{Outcome, Request};
 use togl::tiles::{Kind, State, Tile};
-use togl::win::{audio, brightness, devices, display, helper, net, power, radio, rates, shell, system, util};
+use togl::win::{audio, brightness, devices, display, helper, net, power, radio, rates, shell, system, tray, util};
 use windows::core::{GUID, PCWSTR};
 use windows::Devices::Radios::RadioKind;
 
@@ -184,4 +184,28 @@ fn the_session_belongs_to_this_user() {
     assert!(user.is_some());
     // Not printed, because it names an account.
     assert!(helper::session_user() == user);
+}
+
+#[test]
+#[ignore = "needs a real Windows"]
+fn only_a_lasting_copy_starts_with_windows() {
+    assert!(shell::is_lasting(&std::env::current_exe().unwrap()));
+    let temp = std::env::temp_dir().join(format!("togl-{}.exe", std::process::id()));
+    std::fs::write(&temp, "").unwrap();
+    let lasting = shell::is_lasting(&temp);
+    std::fs::remove_file(&temp).unwrap();
+    assert!(!lasting);
+    assert!(!shell::is_lasting(std::path::Path::new(r"\\localhost\C$\Windows\explorer.exe")));
+    assert!(!shell::is_lasting(std::path::Path::new(r"C:\no\such\togl.exe")));
+}
+
+#[test]
+#[ignore = "needs a real Windows"]
+fn icon_paths_are_read_in_full() {
+    let programs = std::env::var("ProgramFiles").unwrap();
+    let path = tray::full_path(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Togl\togl.exe").unwrap();
+    assert_eq!(path.to_lowercase(), format!(r"{programs}\Togl\togl.exe").to_lowercase());
+    assert_eq!(tray::full_path(r"D:\Togl\togl.exe").unwrap(), r"D:\Togl\togl.exe");
+    assert_eq!(tray::full_path(r"{00000000-0000-0000-0000-000000000001}\togl.exe"), None);
+    assert_eq!(tray::full_path("{togl.exe}"), None);
 }

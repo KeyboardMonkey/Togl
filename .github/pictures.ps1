@@ -183,4 +183,21 @@ Start-Sleep -Seconds 1
 Check 'Esc hides the window' (-not [Win]::IsWindowVisible($window))
 $togl | Stop-Process
 Get-Content $settings
+
+# A first start that the user takes back.
+Start-Sleep -Seconds 1
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Remove-Item $settings
+Remove-ItemProperty $runKey -Name Togl
+Remove-ItemProperty $icon.PSPath -Name IsPromoted
+$togl = Start-Process $Exe -ArgumentList '--again' -PassThru
+Start-Sleep -Seconds 6
+$window = [Win]::FindWindow('ToglPanel', 'Togl')
+[void][Win]::PostMessage($window, 0x8003, [IntPtr]0, [IntPtr]0)
+Start-Sleep -Seconds 2
+Check 'the second first start sets both again' ((Get-ItemProperty $runKey).Togl -and (Get-ItemProperty $icon.PSPath).IsPromoted -eq 1)
+Click -109 -25
+Check 'Undo takes the start with Windows back' (-not (Get-ItemProperty $runKey).Togl)
+Check 'Undo lets go of the icon' ((Get-ItemProperty $icon.PSPath).IsPromoted -eq 0)
+$togl | Stop-Process
 if ($failed) { "$($failed.Count) checks failed"; exit 1 }

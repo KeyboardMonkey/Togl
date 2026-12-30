@@ -159,8 +159,10 @@ unsafe fn start(background: bool) -> windows::core::Result<()> {
         tray::add(hwnd);
         SetTimer(Some(hwnd), T_ICON, 1000, None);
         if !store::get(|s| s.set_up) {
-            shell::set_start_with_windows(true);
-            store::change(|s| s.set_up = true);
+            // A copy in a passing place asks again once it has a lasting one.
+            if shell::first_start() != shell::FirstStart::NotHere {
+                store::change(|s| (s.set_up, s.welcomed) = (true, false));
+            }
         } else if !background {
             shell::follow_this_copy();
         }
@@ -339,6 +341,8 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                 with(|p| p.mouse_left());
                 None
             }
+            // Would open the menu that Windows gives to title bars.
+            WM_NCRBUTTONUP => done,
             WM_SETCURSOR if lp.0 as u32 & 0xFFFF == HTCLIENT && with(|p| p.over_link()) == Some(true) => {
                 SetCursor(LoadCursorW(None, IDC_HAND).ok());
                 Some(LRESULT(1))
@@ -510,7 +514,9 @@ fn effects(hwnd: HWND) {
                 },
                 Effect::Open(url) => shell::open_link(url),
                 Effect::UndoFirstStart => {
-                    shell::set_start_with_windows(false);
+                    if shell::starts_with_windows() {
+                        shell::set_start_with_windows(false);
+                    }
                     tray::let_go(hwnd);
                 }
                 Effect::PickCurrency { from } => pick_currency(hwnd, from),

@@ -28,6 +28,9 @@ pub struct Settings {
     pub set_up: bool,
     /// The user has read what the first start did.
     pub welcomed: bool,
+    /// Whether Togl keeps its icon visible: yes once it has told Windows so, no
+    /// once the user took that back.
+    pub icon_kept: Option<bool>,
 }
 
 impl Default for Settings {
@@ -47,6 +50,7 @@ impl Default for Settings {
             on_top: false,
             set_up: false,
             welcomed: false,
+            icon_kept: None,
         }
     }
 }
@@ -82,6 +86,7 @@ impl Settings {
                 "on_top" => s.on_top = v == "1",
                 "set_up" => s.set_up = v == "1",
                 "welcomed" => s.welcomed = v == "1",
+                "icon_kept" => s.icon_kept = Some(v == "1"),
                 _ => {}
             }
         }
@@ -112,6 +117,9 @@ impl Settings {
             "size={:.1},{:.1}\r\non_top={}\r\nset_up={}\r\nwelcomed={}\r\n",
             self.size.0, self.size.1, self.on_top as u8, self.set_up as u8, self.welcomed as u8,
         );
+        if let Some(v) = self.icon_kept {
+            t += &format!("icon_kept={}\r\n", v as u8);
+        }
         t
     }
 }
@@ -159,7 +167,10 @@ mod tests {
         s.set_up = true;
         s.welcomed = true;
         s.wifi_owed = true;
-        assert_eq!(Settings::parse(&s.to_text()), s);
+        for kept in [None, Some(true), Some(false)] {
+            s.icon_kept = kept;
+            assert_eq!(Settings::parse(&s.to_text()), s);
+        }
     }
 
     #[test]

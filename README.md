@@ -10,7 +10,7 @@ One exe, no installer, no account, no telemetry. Written in Rust on plain Window
 
 1. Download `togl-1.0.0.exe` from this repository.
 2. Start it. Windows may show "Windows protected your PC", because the exe is not signed. Choose **More info**, then **Run anyway**.
-3. The window opens. From then on, Togl starts with Windows, quietly next to the clock. **Undo** in the last line of the window takes that back.
+3. The window opens. From then on, Togl starts with Windows, quietly next to the clock. **Undo** in the last line of the window takes that back. Keep the exe in a folder on this PC: a copy on a USB stick, in a network folder or in the folder for temporary files does not add itself.
 
 On Windows 11, Togl also keeps its icon visible next to the clock. Windows has no official way for a program to do that, so Togl sets the switch you find in Settings under "Other system tray icons", for its own icon only and only once. On Windows 10, drag the icon out from behind the small arrow.
 
