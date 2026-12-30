@@ -315,7 +315,7 @@ if ($env:CI) {
     # Something new comes in while the question is open.
     Recycle 'togl-4.txt'
     Answer 'y'
-    Check 'it asks again when more came in' ((Asking) -and (Binned) -eq $start + 1)
+    Check 'it asks again when the contents changed' ((Asking) -and (Binned) -eq $start + 1)
     Answer 'y'
     Start-Sleep -Seconds 2
     Check 'yes empties it' (-not (Asking) -and (Binned) -eq 0)

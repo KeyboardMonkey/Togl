@@ -293,8 +293,8 @@ fn ask_bin() {
 
 fn empty_bin() {
     let Some(asked) = ASKED.take() else { return ask_bin() };
-    // Something came in while the question was open: the answer was not about it.
-    if shell::bin().is_none_or(|now| now.has_more_than(&asked)) {
+    // The contents changed while the question was open: the answer was not about them.
+    if shell::bin() != Some(asked) {
         return ask_bin();
     }
     tell(Event::Done(Tile::RecycleBin, shell::empty_bin().err()));

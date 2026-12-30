@@ -166,11 +166,6 @@ impl Bin {
         }
         format!("{}, {}", self.count(), bytes(self.bytes))
     }
-
-    /// Whether something came in since the user was asked.
-    pub fn has_more_than(&self, asked: &Bin) -> bool {
-        self.items > asked.items || self.bytes > asked.bytes
-    }
 }
 
 fn bytes(n: u64) -> String {
@@ -259,8 +254,6 @@ mod tests {
         assert_eq!(bin(2, 1024 * 1024 - 1).text(), "2 items, 1.0 MB");
         assert_eq!(bin(2, 340 << 20).text(), "2 items, 340 MB");
         assert_eq!(bin(2, 5 << 40).text(), "2 items, 5.0 TB");
-        assert!(bin(3, 5).has_more_than(&bin(2, 9)) && bin(2, 9).has_more_than(&bin(2, 5)));
-        assert!(!bin(2, 5).has_more_than(&bin(2, 5)) && !bin(0, 0).has_more_than(&bin(2, 5)));
     }
 
     #[test]
