@@ -2,6 +2,7 @@
 
 use windows::core::{PCSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
+use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::{
     RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
@@ -17,6 +18,19 @@ pub fn wide(s: &str) -> Vec<u16> {
 pub fn text(buf: &[u16]) -> String {
     let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..end])
+}
+
+/// Whether two paths lead to one file.
+pub fn same_file(a: &str, b: &str) -> bool {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    let id = |path: &str| {
+        // No access is asked for: only the file's number on its drive is read.
+        let file = std::fs::OpenOptions::new().access_mode(0).open(path).ok()?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info).ok()? };
+        Some((info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
+    };
+    id(a).is_some_and(|a| id(b) == Some(a))
 }
 
 /// Splits a list of zero-terminated strings.

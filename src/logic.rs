@@ -132,6 +132,17 @@ pub fn from_range(value: u32, min: u32, max: u32) -> u32 {
     ((v as u64 * 100 + (max - min) as u64 / 2) / (max - min) as u64) as u32
 }
 
+/// A version as one number that grows with it: "1.0.0-test3" is less than
+/// "1.0.0", and that is less than "1.0.1".
+pub fn version_number(text: &str) -> usize {
+    let (main, test) = text.split_once('-').map_or((text, None), |(m, t)| (m, Some(t)));
+    let part = |s: &str| s.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<usize>().unwrap_or(0);
+    let mut parts = main.split('.').map(|p| part(p).min(127));
+    let mut next = || parts.next().unwrap_or(0);
+    let (a, b, c) = (next(), next(), next());
+    a << 22 | b << 15 | c << 8 | test.map_or(255, |t| part(t).min(254))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +195,13 @@ mod tests {
         assert_eq!(lan_rule(true, false, false, false), WifiAction::None);
         assert_eq!(lan_rule(false, true, false, true), WifiAction::TurnOn);
         assert_eq!(lan_rule(false, true, true, false), WifiAction::None);
+    }
+
+    #[test]
+    fn versions_have_an_order() {
+        let list = ["", "0.9.9", "1.0.0-test3", "1.0.0-test10", "1.0.0", "1.0.1-test1", "1.0.1", "1.2.0", "2.0.0"];
+        assert!(list.map(version_number).is_sorted_by(|a, b| a < b));
+        assert_eq!(version_number("999.999.999-test999") >> 31, 0);
     }
 
     #[test]

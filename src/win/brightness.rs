@@ -2,7 +2,8 @@
 
 use super::util::{text, wide};
 use crate::logic::{from_range, to_range};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 use windows::core::{w, BOOL, BSTR, PCWSTR};
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{ERROR_SUCCESS, LPARAM, RECT};
@@ -109,34 +110,42 @@ fn range(m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32, bool)> {
     }
 }
 
-/// Asks a silent screen again: answers over the cable get lost at times. Each
-/// try takes a moment, so a screen that never answers gets only one.
-fn patient_range(id: &str, m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32, bool)> {
-    static SILENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-    let mut silent = SILENT.lock().unwrap_or_else(|e| e.into_inner());
-    let tries = if silent.iter().filter(|s| *s == id).count() < 3 { 3 } else { 1 };
-    for n in 0..tries {
+/// Asks up to three times: answers over the cable get lost at times.
+fn patient_range(m: &PHYSICAL_MONITOR) -> Option<(u32, u32, u32, bool)> {
+    (0..3).find_map(|n| {
         if n > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            std::thread::sleep(Duration::from_millis(60));
         }
-        if let Some(r) = range(m) {
-            silent.retain(|s| s != id);
-            return Some(r);
-        }
-    }
-    if tries > 1 {
-        silent.push(id.into());
-    }
-    None
+        range(m)
+    })
+}
+
+/// Screens that did not answer, and when they were asked. Each question to a
+/// silent screen takes a moment, so it is left alone for a minute.
+static SILENT: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
+
+fn silent() -> MutexGuard<'static, Vec<(String, Instant)>> {
+    SILENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Asks every screen again, for example after the user changed its menu.
+pub fn ask_again() {
+    silent().clear();
 }
 
 pub fn levels() -> Vec<Level> {
     let mut out = laptop().unwrap_or_default();
+    silent().retain(|(_, since)| since.elapsed() < Duration::from_secs(60));
     each_monitor(|id, gdi, m| {
-        if let Some((min, now, max, _)) = patient_range(&id, m) {
-            let name = screen_name(&gdi).unwrap_or_else(|| gdi.trim_start_matches(r"\\.\").to_string());
-            out.push(Level { id, name, percent: from_range(now, min, max) });
+        if silent().iter().any(|(s, _)| *s == id) {
+            return;
         }
+        let Some((min, now, max, _)) = patient_range(m) else {
+            silent().push((id, Instant::now()));
+            return;
+        };
+        let name = screen_name(&gdi).unwrap_or_else(|| gdi.trim_start_matches(r"\\.\").to_string());
+        out.push(Level { id, name, percent: from_range(now, min, max) });
     });
     out
 }
@@ -147,7 +156,7 @@ pub fn set(changes: &[(String, u32)]) {
     if changes.iter().any(|(id, _)| !id.starts_with("wmi:")) {
         each_monitor(|id, _, m| {
             let Some(percent) = wanted(&id) else { return };
-            if let Some((min, _, max, plain)) = patient_range(&id, m) {
+            if let Some((min, _, max, plain)) = patient_range(m) {
                 let (handle, value) = (m.hPhysicalMonitor, to_range(percent, min, max));
                 unsafe {
                     if plain {

@@ -52,6 +52,8 @@ const WM_SHOW: u32 = WM_APP + 3;
 const WM_NETWORK: u32 = WM_APP + 4;
 /// Another copy of Togl takes over.
 const WM_MAKE_WAY: u32 = WM_APP + 5;
+/// Another copy of Togl asks for the version of this one.
+const WM_VERSION: u32 = WM_APP + 6;
 
 const T_POLL: usize = 1;
 const T_SECOND: usize = 2;
@@ -116,7 +118,11 @@ pub fn run() {
             let mut pid = 0;
             let thread = GetWindowThreadProcessId(other, Some(&mut pid));
             let background = args.iter().any(|a| a == "--background");
-            if background || !is_other_copy(pid) {
+            let newer = || {
+                version_of(other) > version()
+                    && !tray::ask(HWND::default(), "A newer Togl is running. Replace it with this older one?")
+            };
+            if background || !is_other_copy(pid) || newer() {
                 let _ = AllowSetForegroundWindow(pid);
                 if !background {
                     let _ = PostMessageW(Some(other), WM_SHOW, WPARAM(0), LPARAM(0));
@@ -138,13 +144,30 @@ pub fn run() {
     }
 }
 
+fn version() -> usize {
+    crate::logic::version_number(env!("CARGO_PKG_VERSION"))
+}
+
+/// The version of the running copy. 0 for the first test versions, which do
+/// not know the question.
+fn version_of(window: HWND) -> usize {
+    let mut answer = 0;
+    unsafe {
+        SendMessageTimeoutW(window, WM_VERSION, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut answer));
+    }
+    answer
+}
+
 /// Whether the running Togl is a different file, such as an older version.
 fn is_other_copy(pid: u32) -> bool {
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
         let process = util::Owned(process);
-        let (running, own) = (helper::image(process.0), helper::image(GetCurrentProcess()));
-        running.is_some() && running != own
+        match (helper::image(process.0), helper::image(GetCurrentProcess())) {
+            // One file can have several names, for example through a link.
+            (Some(running), Some(own)) => running != own && !util::same_file(&running, &own),
+            _ => false,
+        }
     }
 }
 
@@ -549,6 +572,7 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                 PostQuitMessage(0);
                 done
             }
+            WM_VERSION => Some(LRESULT(version() as isize)),
             WM_MAKE_WAY if wp.0 == 0 => {
                 // The other copy gets its answer first.
                 let _ = PostMessageW(Some(hwnd), WM_MAKE_WAY, WPARAM(1), LPARAM(0));
@@ -662,6 +686,7 @@ fn pick_currency(hwnd: HWND, from: bool) {
 }
 
 fn pick_city(hwnd: HWND, tile: Tile) {
+    const NO_CLOCK: usize = crate::cities::CITIES.len() + 1;
     let current = store::get(|s| if tile == Tile::Clock2 { s.city2 } else { s.city3 });
     let mut lines: Vec<Line> = crate::cities::CITIES
         .iter()
@@ -670,9 +695,8 @@ fn pick_city(hwnd: HWND, tile: Tile) {
         .collect();
     if current.is_some() {
         lines.push(Line::new(0, ""));
-        lines.push(Line::new(lines.len() + 1, "No clock"));
+        lines.push(Line::new(NO_CLOCK, "No clock"));
     }
-    let none = lines.len();
     let mut at = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut at);
@@ -680,7 +704,8 @@ fn pick_city(hwnd: HWND, tile: Tile) {
     match modal(|| tray::menu(hwnd, at, &lines)) {
         0 => {}
         n => {
-            let city = crate::cities::CITIES.get(n - 1).filter(|_| n < none);
+            // "No clock" has a number that no city has.
+            let city = crate::cities::CITIES.get(n - 1);
             with(|p| p.picked_city(tile, city));
         }
     }
@@ -702,7 +727,10 @@ fn tray_menu(hwnd: HWND, at: POINT) {
 
 fn exit(hwnd: HWND) {
     hide(hwnd);
-    with(|p| p.stop_timer());
+    with(|p| {
+        p.stop_timer();
+        p.stop_tint();
+    });
     worker::give_wifi_back();
     tray::remove(hwnd);
     unsafe {

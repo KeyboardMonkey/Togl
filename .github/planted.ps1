@@ -7,7 +7,8 @@ New-Item -ItemType Directory -Force $folder | Out-Null
 $copy = Join-Path $folder 'togl.exe'
 Copy-Item $Exe $copy
 $names = 'dwmapi', 'd2d1', 'dwrite', 'dxva2', 'winhttp', 'powrprof', 'propsys', 'iphlpapi', 'cfgmgr32',
-    'comctl32', 'wtsapi32', 'uxtheme', 'magnification', 'wcmapi', 'version', 'dxgi', 'd3d11', 'cryptbase'
+    'comctl32', 'wtsapi32', 'uxtheme', 'magnification', 'wcmapi', 'version', 'dxgi', 'd3d11', 'cryptbase',
+    'shlwapi'
 foreach ($name in $names) {
     Copy-Item "$env:SystemRoot\System32\version.dll" (Join-Path $folder "$name.dll")
 }

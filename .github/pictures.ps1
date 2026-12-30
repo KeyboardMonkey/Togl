@@ -187,6 +187,11 @@ Size 392 486
 $second = Start-Process $Exe -ArgumentList '--again' -PassThru
 [void]$second.WaitForExit(5000)
 Check 'the same copy does not start twice' ($second.HasExited -and -not $togl.HasExited)
+$link = Join-Path (Split-Path $path) 'togl-link.exe'
+[void](New-Item -ItemType HardLink -Path $link -Target $path)
+$third = Start-Process $link -ArgumentList '--again' -PassThru
+[void]$third.WaitForExit(5000)
+Check 'the same file under another name does not replace it' ($third.HasExited -and -not $togl.HasExited)
 
 # Closing and coming back.
 Click -27 25
@@ -240,6 +245,13 @@ Save 'language'
 Click 60 218
 Screen 'cities'
 [Windows.Forms.SendKeys]::SendWait('{ESC}')
+Start-Sleep -Milliseconds 300
+# The last city of the list, by its first letter.
+Click 60 218
+[Windows.Forms.SendKeys]::SendWait('z')
+Start-Sleep -Seconds 1
+Save 'city'
+Check 'the last city can be picked' ((Get-Content $settings) -contains 'city2=Zurich')
 Click 335 218
 Start-Sleep -Seconds 2
 Save 'note'

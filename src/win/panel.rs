@@ -2,7 +2,11 @@
 
 use super::gfx::{Align, Canvas, Color, Font, Gfx, Palette, Rect};
 use super::worker::{Cmd, Event, Workers};
-use super::{audio::Endpoint, brightness::Level, clock, helper, language, power, store, system};
+use super::{
+    audio::Endpoint,
+    brightness::{self, Level},
+    clock, helper, language, power, store, system,
+};
 use crate::currency::{self, Rates};
 use crate::icons;
 use crate::layout::{Grid, Item, Layout, Placed, FOOTER, GAP, PAD, TOP};
@@ -609,6 +613,7 @@ impl Panel {
         self.colors = Palette::current();
         self.pointer = (-1.0, -1.0);
         self.hover = None;
+        brightness::ask_again();
         self.workers.poll(true);
         self.language = language::state();
         self.ask_rates();
@@ -637,6 +642,13 @@ impl Panel {
     }
 
     /// Runs every 1.5 seconds while the panel is visible.
+    /// Takes the night tint off before Togl ends.
+    pub fn stop_tint(&mut self) {
+        if std::mem::take(&mut self.tint) {
+            let _ = system::set_tint(false);
+        }
+    }
+
     pub fn tick(&mut self, count: u32) {
         let t = now();
         self.notes.retain(|_, n| n.1 > t);

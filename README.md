@@ -102,6 +102,8 @@ The links behind the small "i" open in your browser when you click them.
 - **Mute mic** mutes the microphones that are connected at that moment. One that you plug in later is live, and the tile then says "Partly muted".
 - **Brightness** needs a screen that can be controlled over its cable (DDC/CI). Many have a setting for that in their own menu, and it can be off. Some lock their brightness while HDR is on, and most TVs do not offer it at all.
 - **Wi-Fi off on LAN** does not notice the cable when Hyper-V shares that adapter through an external switch.
+- **Screenshot** presses Windows + Shift + S for you. Windows ignores that while a program with admin rights is in front. Press the keys yourself then.
+- A newer Togl replaces the running one when you start it. An older one asks first. **Night tint**, **Keep awake** and the shutdown timer end with the copy that is replaced.
 - The panel has no screen reader support yet.
 
 ## Remove
