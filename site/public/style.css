@@ -126,6 +126,8 @@ html:not(.has-js) .js, html:not(.has-js) .day-night { display: none; }
 .files a, .files div { display: grid; justify-items: center; gap: .35rem; padding: .5rem .25rem; border-radius: 6px; color: var(--ink); font-size: .8125rem; line-height: 1.2; text-decoration: none; }
 .files a:hover { background: rgb(255 255 255 / .28); }
 [data-theme="dark"] .files a:hover { background: rgb(255 255 255 / .1); }
+.files span { white-space: nowrap; }
+.files img { width: 40px; height: 44px; }
 .files svg { width: 36px; height: 44px; }
 .files .sheet { fill: var(--sheet); }
 .files .ink { fill: none; stroke: #1f4b57; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -138,6 +140,9 @@ h1, h2 { font-weight: 700; letter-spacing: -.025em; line-height: 1.04; text-wrap
 h1 { font-size: clamp(2.6rem, 5.2vw, 4.6rem); }
 .pitch > p { margin-top: 1.4rem; font-size: 1.1875rem; max-width: 31rem; }
 .get { margin-top: 1.8rem; }
+.get .btn { margin-right: 1.2rem; }
+.get > a { white-space: nowrap; line-height: 2.4; }
+.get > .btn { line-height: inherit; }
 .get p { margin-top: .8rem; font-size: .9375rem; max-width: 26rem; }
 .btn { display: inline-block; padding: .8rem 1.4rem; border-radius: 10px; background: var(--button); color: var(--button-ink); font-weight: 600; text-decoration: none; }
 .btn:hover { text-decoration: underline; }
@@ -246,6 +251,8 @@ figure { margin: 0; }
 figcaption { margin-top: 1rem; color: var(--soft); font-size: .9375rem; }
 dt { font-weight: 700; }
 dd { margin: .3rem 0 1.6rem; color: var(--soft); }
+code { white-space: nowrap; font: .9em ui-monospace, Consolas, monospace; color: var(--ink); }
+.hash { display: block; white-space: normal; margin-top: .4rem; overflow-wrap: anywhere; }
 dd b { color: var(--ink); font-weight: 600; }
 footer { display: flex; align-items: center; gap: .8rem; margin-top: clamp(4rem, 9vw, 7rem); padding-block: 1.6rem 2rem; font-size: .9375rem; color: var(--soft); }
 .copyleft { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; text-decoration: none; }

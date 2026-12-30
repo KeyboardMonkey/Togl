@@ -6,7 +6,8 @@ const COLS = 4, ROWS = 5;
 
 // key, label, text when on, text when off, on at the start, kind
 // Kinds: 'admin' needs admin rights, 'never' cannot be used here, 'city' and
-// 'turn' go to the next choice, 'opens' starts a program of Windows in the app.
+// 'turn' go to the next choice, 'opens' starts a program of Windows in the app,
+// 'bin' asks before it empties.
 const TILES = [
   ['hdr', 'HDR', 'On', 'Off', true],
   ['refresh', 'Refresh rate', '120 Hz', '60 Hz', true],
@@ -29,6 +30,7 @@ const TILES = [
   ['tint', 'Night tint', 'On', 'Off', false],
   ['currency', 'Currency', '', 'Only in the app', false, 'never'],
   ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
+  ['recyclebin', 'Recycle Bin', '', '', false, 'bin'],
   ['energysaver', 'Energy saver', '', 'Only on battery', false, 'never'],
   ['camera', 'Camera', 'On', 'Off', true, 'admin'],
   ['micdevice', 'Mic device', 'On', 'Off', true, 'admin'],
@@ -42,7 +44,7 @@ const TILES = [
   ['animations', 'Animations', 'On', 'Off', !matchMedia('(prefers-reduced-motion: reduce)').matches],
 ].map(([key, label, yes, no, on, only]) => ({ key, label, yes, no, on, only, wide: true }));
 
-const SMALL = ['clock2', 'clock3', 'snip', 'note'];
+const SMALL = ['clock2', 'clock3', 'snip', 'note', 'recyclebin', 'energysaver'];
 const CITIES = [['New York', 'America/New_York'], ['Tokyo', 'Asia/Tokyo'], ['London', 'Europe/London'], ['Karachi', 'Asia/Karachi'], ['Berlin', 'Europe/Berlin'], ['Sydney', 'Australia/Sydney']];
 const LANGUAGES = ['English', 'German', 'French'];
 
@@ -66,7 +68,7 @@ for (const t of TILES) {
   b.addEventListener('keydown', (e) => editKey(e, t));
   b.addEventListener('pointerdown', (e) => grab(e, t));
   b.classList.toggle('clock', t.key.startsWith('clock'));
-  b.classList.toggle('captioned', t.key === 'snip' || t.key === 'note');
+  b.classList.toggle('captioned', ['snip', 'note', 'recyclebin', 'energysaver'].includes(t.key));
   t.el = b;
   grid.append(b);
 }
@@ -74,6 +76,8 @@ for (const t of TILES) {
 by.clock2.at = 0;
 by.clock3.at = 1;
 by.language.at = 0;
+by.recyclebin.at = 0;
+const BIN = ['12 items', 'Empty it?', 'Empty'];
 
 function press(t) {
   if (t.only === 'city' || t.only === 'turn') {
@@ -86,6 +90,11 @@ function press(t) {
     draw();
     clearTimeout(t.timer);
     t.timer = setTimeout(() => { t.note = false; draw(); }, 1600);
+  } else if (t.only === 'bin') {
+    t.at = Math.min(t.at + 1, 2);
+    draw();
+    clearTimeout(t.timer);
+    if (t.at === 1) t.timer = setTimeout(() => { t.at = 0; draw(); }, 4000);
   } else set(t, !t.on);
 }
 
@@ -93,6 +102,7 @@ function press(t) {
 function lines(t) {
   const time = (timeZone) => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone });
   if (t.key === 'language') return [t.label, LANGUAGES[t.at]];
+  if (t.only === 'bin') return [t.label, BIN[t.at]];
   if (t.only === 'city') return [time(CITIES[t.at][1]), CITIES[t.at][0]];
   const note = t.wide ? 'Opens in the app' : 'In the app';
   if (t.key === 'clock') return [time(), t.note ? note : new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })];
@@ -164,10 +174,10 @@ function draw() {
     el.classList.toggle('small', !t.wide);
     el.setAttribute('aria-disabled', off && !editing);
     const text = t.only === 'admin' && off ? 'Needs admin' : t.on ? t.yes : t.no;
-    el.querySelector('small').textContent = text;
+    el.querySelector('small').textContent = t.key === 'energysaver' && !t.wide ? 'Saver' : text;
     el.setAttribute('aria-label', editing ? `${t.label}, ${t.wide ? 'wide' : 'small'}` : `${t.label}: ${text}`);
     if (t.key === 'mutemic') el.querySelector('use').setAttribute('href', t.on ? '#t-mutemic' : '#t-micdevice');
-    const plain = ['opens', 'city', 'turn'].includes(t.only);
+    const plain = ['opens', 'city', 'turn', 'bin'].includes(t.only);
     if (plain) write(t);
     if (editing || off || plain) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', t.on);
   }

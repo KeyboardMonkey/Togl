@@ -6,7 +6,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Togl: 27 Windows settings, one click each</title>
 <meta name="description" content="Togl sits next to the clock and switches 27 Windows settings with one click, each with its live status. Free, one small exe, no account.">
-<meta name="robots" content="noindex">
 <link rel="canonical" href="https://togl.bukhari.dev/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://togl.bukhari.dev/">
@@ -49,6 +48,7 @@
 <symbol id="t-energysaver" viewBox="0 0 24 24"><path d="M4 8h13v9H4zM17 11h3v3h-3M7 14.5c0-3 2-4 6-4c0 3-2 4.5-4.5 4.5"/></symbol>
 <symbol id="t-language" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M3.5 12h17M12 3.5C9.3 6 8.3 9 8.3 12C8.3 15 9.3 18 12 20.5C14.7 18 15.7 15 15.7 12C15.7 9 14.7 6 12 3.5"/></symbol>
 <symbol id="t-snip" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M12 9v6M9 12h6"/></symbol>
+<symbol id="t-recyclebin" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.3 10.5v5.5M13.7 10.5v5.5"/></symbol>
 <symbol id="t-note" viewBox="0 0 24 24"><path d="M6 4h12a2 2 0 0 1 2 2v8l-6 6H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M20 14h-4a2 2 0 0 0-2 2v4M8 9h8M8 13h4"/></symbol>
 <symbol id="t-dnd" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M8 12h8"/></symbol>
 <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
@@ -73,6 +73,7 @@
   <div class="wall" aria-hidden="true"><i class="stem"></i><i class="cap"></i><i class="knob"></i></div>
 
   <ul class="files" aria-label="Files in the repository">
+    <li><a href="https://github.com/KeyboardMonkey/Togl/raw/main/togl-1.0.0.exe"><img src="togl.svg" width="40" height="44" alt=""><span>togl-1.0.0<span class="ext">.exe</span></span></a></li>
     <li><a href="https://github.com/KeyboardMonkey/Togl/blob/main/README.md"><svg viewBox="0 0 40 48" aria-hidden="true"><path class="sheet" d="M6 2h19l11 11v29a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"/><path class="ink" d="M25 2v11h11M10 23h18M10 30h18M10 37h11"/></svg><span>README<span class="ext">.md</span></span></a></li>
     <li><a href="https://github.com/KeyboardMonkey/Togl/blob/main/LICENSE"><svg viewBox="0 0 40 48" aria-hidden="true"><path class="sheet" d="M6 2h19l11 11v29a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"/><path class="ink" d="M25 2v11h11M25 29a6 6 0 1 1-12 0a6 6 0 0 1 12 0M15 34v8l4-3 4 3v-8"/></svg><span>LICENSE</span></a></li>
     <li class="ghost" hidden><div><svg viewBox="0 0 40 48" aria-hidden="true"><path class="sheet" d="M6 2h19l11 11v29a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z"/><path class="ink" d="M25 2v11h11"/></svg><span>.gitignore</span></div></li>
@@ -81,10 +82,10 @@
   <div class="pitch">
     <h1>27 Windows settings, one&nbsp;click each</h1>
     <p>Togl sits next to the clock. Its window shows how every setting is right now, and one click changes it. It is free, one small exe, with no installer and no account.</p>
-    <!-- release: the download goes here -->
     <div class="get">
-      <a class="btn" href="https://github.com/KeyboardMonkey/Togl">See it on GitHub</a>
-      <p>Version 1.0.0 is being tested. The download will be here when it is released.</p>
+      <a class="btn" href="https://github.com/KeyboardMonkey/Togl/raw/main/togl-1.0.0.exe">Download Togl 1.0.0</a>
+      <a href="https://github.com/KeyboardMonkey/Togl">Source on GitHub</a>
+      <p>For Windows 10 and 11, 64 bit. One file, 700 KB. <a href="#install">Read this before you start it</a></p>
     </div>
     <p class="try js">The window here works. Try Dark mode, Hidden files or Auto-hide taskbar and watch this page. Nothing on your PC changes.</p>
   </div>
@@ -180,6 +181,7 @@
           <li><svg class="ico" aria-hidden="true"><use href="#t-clock"/></svg><div><b>Two city clocks</b><span>The time in two of 54 cities</span></div></li>
           <li><svg class="ico" aria-hidden="true"><use href="#t-snip"/></svg><div><b>Screenshot</b><span>Opens the Snipping Tool, like Windows + Shift + S</span></div></li>
           <li><svg class="ico" aria-hidden="true"><use href="#t-note"/></svg><div><b>Quick note</b><span>Opens Sticky Notes</span></div></li>
+          <li><svg class="ico" aria-hidden="true"><use href="#t-recyclebin"/></svg><div><b>Recycle Bin</b><span>Shows how much is in it. A click asks before it empties the bin for good</span></div></li>
         </ul>
       </section>
     </div>
@@ -214,7 +216,7 @@
       <dt>What it runs on</dt>
       <dd>Windows 10 or 11, 64 bit. A few switches need Windows 11 or certain hardware, and brightness needs a screen that can be controlled over its cable (DDC/CI). Most TVs do not offer that.</dd>
       <dt>The Windows warning</dt>
-      <dd>The exe is not signed, so Windows may say “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>. Each release comes with a SHA-256 value to check your download against.</dd>
+      <dd>The exe is not signed, so Windows may say “Windows protected your PC”. Choose <b>More info</b>, then <b>Run anyway</b>. To check your download, run <code>Get-FileHash togl-1.0.0.exe</code> in PowerShell. It must show this SHA-256 value: <code class="hash">8f21ae84a71a0bcb5848d216bdd441ecef66236c495830576e1f0cc408eb1bfc</code></dd>
       <dt>What it sets up</dt>
       <dd>Togl starts with Windows, quietly next to the clock. <b>Undo</b> in the window takes that back. On Windows 11 it also turns on the setting that keeps its own icon visible there. Closing the window leaves Togl running; right-click the icon and choose <b>Exit</b> to end it.</dd>
       <dt>Updates</dt>
@@ -224,7 +226,7 @@
       <dt>Admin rights</dt>
       <dd>Togl runs without them. Camera, Mic device, Speaker device and Ethernet stay grey until you click <b>Unlock with admin</b> and confirm the prompt from Windows. A device you switch off stays off after a restart, until you switch it on again.</dd>
       <dt>Known limits</dt>
-      <dd>Mute mic does not cover a microphone you plug in later; the tile then says “Partly muted”. The Screenshot tile does nothing while a program with admin rights is in front; press Windows + Shift + S yourself then. The window has no screen reader support yet.</dd>
+      <dd>Mute mic does not cover a microphone you plug in later; the tile then says “Partly muted”. The Screenshot tile does nothing while a program with admin rights is in front; press Windows + Shift + S yourself then. The window has no screen reader support yet. The <a href="https://github.com/KeyboardMonkey/Togl#good-to-know">README</a> lists the rest, and how to <a href="https://github.com/KeyboardMonkey/Togl#remove">remove Togl</a>.</dd>
     </dl>
   </section>
 </main>
