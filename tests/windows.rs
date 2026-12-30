@@ -17,7 +17,8 @@ type Set = fn(bool) -> Result<(), String>;
 #[ignore = "changes Windows settings for a moment"]
 fn switches_go_there_and_back() {
     let _com = util::Com::new();
-    let list: [(&str, Read, Set); 8] = [
+    let performance: Set = |on| power::set_performance(on, None).map(|_| ());
+    let list: [(&str, Read, Set); 10] = [
         ("Dark mode", system::dark, system::set_dark),
         ("Contrast theme", system::contrast, system::set_contrast),
         ("Mouse accel.", system::mouse, system::set_mouse),
@@ -26,6 +27,8 @@ fn switches_go_there_and_back() {
         ("File extensions", shell::extensions, shell::set_extensions),
         ("Auto-hide taskbar", shell::taskbar, shell::set_taskbar),
         ("Desktop icons", shell::icons, shell::set_icons),
+        ("Do not disturb", system::dnd, system::set_dnd),
+        ("Best performance", power::performance, performance),
     ];
     let mut failed = Vec::new();
     for (name, read, set) in list {

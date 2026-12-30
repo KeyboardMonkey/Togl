@@ -34,7 +34,7 @@ function Key($code) {
 
 $togl = Start-Process $Exe -ArgumentList '--again' -PassThru
 Start-Sleep -Seconds 6
-$window = [Win]::FindWindow('ToglPanel', $null)
+$window = [Win]::FindWindow('ToglPanel', 'Togl')
 if ($window -eq [IntPtr]::Zero) { "Togl has no window. Exit code: $($togl.ExitCode)"; exit 1 }
 # Shown again, in case another window took the focus.
 [void][Win]::PostMessage($window, 0x8003, [IntPtr]0, [IntPtr]0)

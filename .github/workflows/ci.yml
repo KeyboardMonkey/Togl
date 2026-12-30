@@ -15,6 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    name: Known problems in dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --deny warnings
+
   windows:
     name: Test and build on Windows
     runs-on: windows-latest
@@ -37,11 +47,6 @@ jobs:
 
       - name: Tests
         run: cargo test --locked
-
-      - name: Known problems in dependencies
-        run: |
-          cargo install cargo-audit --locked
-          cargo audit --deny warnings
 
       # Folder names of the build machine do not belong in the exe.
       - name: Release build
