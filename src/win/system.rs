@@ -206,6 +206,8 @@ pub fn set_dnd(on: bool) -> Result<(), String> {
     // An unknown answer means the interface changed: leave it alone.
     dnd_profile(&service).ok_or("Not on this Windows")?;
     unsafe { service.set_user_selected_profile(if on { DND_ON } else { DND_OFF }).ok().map_err(|_| REFUSED)? };
-    // The service takes the change over a little later.
-    done(settles(|| dnd_profile(&service).is_some_and(|now| now.ends_with(".Unrestricted") != on), 1))
+    // An open connection keeps answering with the old value, so every look needs
+    // a new one.
+    let now = || dnd_service().as_ref().and_then(dnd_profile);
+    done(settles(|| now().is_some_and(|name| name.ends_with(".Unrestricted") != on), 1))
 }

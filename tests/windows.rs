@@ -149,7 +149,6 @@ fn functions_come_from_system32_only() {
 fn slow_switches_stay_where_they_are_put() {
     let _com = util::Com::new();
     let looks = || (system::dark(), system::contrast(), system::dnd());
-    println!("before {:?}", looks());
     let before = looks();
     for (name, read, set) in [
         ("Contrast theme", system::contrast as Read, system::set_contrast as Set),
@@ -157,10 +156,12 @@ fn slow_switches_stay_where_they_are_put() {
     ] {
         for on in [true, false] {
             let start = std::time::Instant::now();
-            println!("{name} {on}: {:?} after {:?}", set(on), start.elapsed());
-            for _ in 0..4 {
+            let result = set(on);
+            println!("{name} {on}: {result:?} after {:?}", start.elapsed());
+            assert!(result.is_ok());
+            for _ in 0..3 {
                 std::thread::sleep(std::time::Duration::from_secs(1));
-                println!("  {:?} {:?}", read(), looks());
+                assert_eq!(read().is_on(), on, "{:?}", looks());
             }
         }
     }
