@@ -1,0 +1,30 @@
+#pragma code_page(65001)
+
+1 ICON "togl.ico"
+1 24 "togl.manifest"
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "KeyboardMonkey"
+            VALUE "FileDescription", "Togl"
+            VALUE "FileVersion", "1.0.0"
+            VALUE "InternalName", "togl"
+            VALUE "LegalCopyright", "MIT License"
+            VALUE "OriginalFilename", "togl.exe"
+            VALUE "ProductName", "Togl"
+            VALUE "ProductVersion", "1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 0x4B0
+    END
+END
