@@ -61,7 +61,7 @@ Get-FileHash togl-1.0.0.exe
 | Camera, Mic device, Speaker device, Ethernet | Switches the device itself off, as Device Manager does. See "Admin rights" |
 | Language | Switches to your next keyboard language, for all programs |
 
-Four more kinds of tiles open or show something:
+Five more kinds of tiles do or show something:
 
 | Tile | What it does |
 | --- | --- |
@@ -69,6 +69,7 @@ Four more kinds of tiles open or show something:
 | Second and third clock | The time in a city you pick from 54. A click changes the city |
 | Screenshot | Hides Togl and opens the Snipping Tool, like Windows + Shift + S |
 | Quick note | Opens Sticky Notes, the notes app of Windows |
+| Recycle Bin | Shows how many items are in it and their size, for all drives together. A click asks whether to empty it. What is emptied is gone for good |
 
 If something is missing on your PC, its tile is grey and says why.
 

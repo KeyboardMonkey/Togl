@@ -35,13 +35,14 @@ pub enum Tile {
     Language,
     Snip,
     Note,
+    RecycleBin,
 }
 
 use Tile::*;
 
 /// Every tile, in the order of a fresh start: what most people use most often
 /// comes first.
-pub const ALL: [Tile; 32] = [
+pub const ALL: [Tile; 33] = [
     Hdr,
     Refresh,
     Contrast,
@@ -63,6 +64,7 @@ pub const ALL: [Tile; 32] = [
     Tint,
     Currency,
     Shutdown,
+    RecycleBin,
     EnergySaver,
     Camera,
     MicDevice,
@@ -112,6 +114,7 @@ impl Tile {
             Language => "language",
             Snip => "snip",
             Note => "note",
+            RecycleBin => "recyclebin",
         }
     }
 
@@ -157,22 +160,25 @@ impl Tile {
             Language => "Language",
             Snip => "Screenshot",
             Note => "Quick note",
+            RecycleBin => "Recycle Bin",
         }
     }
 
-    /// The words under the icon of a small tile, for tiles that are no switches.
+    /// The words under the icon of a small tile, for tiles that start small.
     pub fn caption(self) -> Option<&'static str> {
         match self {
             Clock2 | Clock3 => Some("Add city"),
             Snip => Some("Screenshot"),
             Note => Some("Note"),
+            RecycleBin => Some("Bin"),
+            EnergySaver => Some("Saver"),
             _ => None,
         }
     }
 
     /// Small on a fresh start.
     pub fn starts_small(self) -> bool {
-        matches!(self, Clock2 | Clock3 | Snip | Note)
+        matches!(self, Clock2 | Clock3 | Snip | Note | RecycleBin | EnergySaver)
     }
 
     /// The four switches that only the admin helper can carry out.
@@ -239,7 +245,7 @@ mod tests {
         }
         assert_eq!(Tile::from_key("nope"), None);
         assert_eq!(Tile::from_code(0), None);
-        assert_eq!(Tile::from_code(33), None);
+        assert_eq!(Tile::from_code(34), None);
     }
 
     #[test]

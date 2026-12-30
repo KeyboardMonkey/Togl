@@ -13,6 +13,7 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
     [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref Id id, out Rect r);
+    [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint p, ref Rect r, uint f);
     public struct Rect { public int Left, Top, Right, Bottom; }
     public struct Id { public int Size; public IntPtr Window; public uint Number; public Guid Guid; }
 }
@@ -131,8 +132,8 @@ Click -45 -25
 Save 'page-1'
 Click 25 -25
 Save 'about'
-Click 25 -25
-Click 196 -25
+# Turning the page brings the dots back in place of that line.
+[Win]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
 Save 'page-2'
 # The button for admin rights moves the dots of the second page to the left.
 [Win]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
@@ -146,7 +147,7 @@ Save 'arrange'
 $before = Tiles
 Drag (Point 100 154) (Point 290 282)
 $after = Tiles
-Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $after.Count -eq 32)
+Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $after.Count -eq 33)
 Drag (Point 190 154) (Point 110 154)
 Check 'a tile becomes small' ((Tiles)[0].EndsWith(':s'))
 Save 'arrange-small'
@@ -235,6 +236,19 @@ Click -109 -25
 Check 'Undo takes the start with Windows back' (-not (Get-ItemProperty $runKey).Togl)
 Check 'Undo lets go of the icon' ((Get-ItemProperty $icon.PSPath).IsPromoted -eq 0)
 
+# A taskbar that comes back must not cover the last line.
+$area = New-Object Win+Rect
+[void][Win]::SystemParametersInfo(0x30, 0, [ref]$area, 0)
+$less = $area
+$less.Bottom -= 60
+[void][Win]::SystemParametersInfo(0x2F, 0, [ref]$less, 2)
+Start-Sleep -Seconds 1
+$q = Place
+"window ends at $($q.Y + $q.H), room ends at $($less.Bottom)"
+Check 'the window makes room for the taskbar' ($q.Y + $q.H -le $less.Bottom)
+[void][Win]::SystemParametersInfo(0x2F, 0, [ref]$area, 2)
+Start-Sleep -Seconds 1
+
 # The tiles that open something, on the second page of a fresh start.
 Click 196 -25
 Save 'tiles'
@@ -255,6 +269,63 @@ Check 'the last city can be picked' ((Get-Content $settings) -contains 'city2=Zu
 Click 335 218
 Start-Sleep -Seconds 2
 Save 'note'
+
+# The Recycle Bin. Only on a build machine: this empties the real one.
+if ($env:CI) {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    function Recycle($name) {
+        $file = Join-Path $env:RUNNER_TEMP $name
+        Set-Content $file ('x' * 5000)
+        [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($file, 'OnlyErrorDialogs', 'SendToRecycleBin')
+    }
+    function Binned { (New-Object -ComObject Shell.Application).Namespace(10).Items().Count }
+    function Asking { [Win]::FindWindow('#32770', 'Togl') -ne [IntPtr]::Zero }
+    function Answer($keys) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 1500 }
+    1..3 | ForEach-Object { Recycle "togl-$_.txt" }
+    $start = Binned
+    "$start items in the Recycle Bin"
+    Start-Sleep -Seconds 8
+    Click 245 410
+    Start-Sleep -Seconds 1
+    Screen 'bin-question'
+    Check 'the Recycle Bin asks first' ((Asking) -and (Binned) -eq $start -and $start -ge 3)
+    Answer '{ENTER}'
+    Check 'Enter keeps what is in it' (-not (Asking) -and (Binned) -eq $start)
+    Click 245 410
+    Answer '{ESC}'
+    Check 'Esc keeps what is in it' (-not (Asking) -and (Binned) -eq $start)
+    # A yes that comes with the click itself.
+    $to = Point 245 410
+    [void][Win]::SetCursorPos($to[0], $to[1])
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    while (-not (Asking) -and $wait.ElapsedMilliseconds -lt 3000) { Start-Sleep -Milliseconds 5 }
+    "asked after $($wait.ElapsedMilliseconds) ms"
+    Answer 'y'
+    Check 'a yes that is too quick does not count' (-not (Asking) -and (Binned) -eq $start)
+    # Double-click.
+    foreach ($i in 1..2) {
+        [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+        [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 60
+    }
+    Start-Sleep -Milliseconds 1500
+    Check 'a double-click only asks' ((Asking) -and (Binned) -eq $start)
+    # Something new comes in while the question is open.
+    Recycle 'togl-4.txt'
+    Answer 'y'
+    Check 'it asks again when more came in' ((Asking) -and (Binned) -eq $start + 1)
+    Answer 'y'
+    Start-Sleep -Seconds 2
+    Check 'yes empties it' (-not (Asking) -and (Binned) -eq 0)
+    Save 'bin-empty'
+    Click 245 410
+    Start-Sleep -Seconds 1
+    Check 'an empty one asks nothing' (-not (Asking))
+    Save 'bin-already-empty'
+}
+
 $had = (Get-Process).Id
 Click 245 218
 Start-Sleep -Seconds 5

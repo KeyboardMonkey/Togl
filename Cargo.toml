@@ -1,6 +1,6 @@
 [package]
 name = "togl"
-version = "1.0.0-test3"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.87"
 description = "One-click switches for Windows that show their live status."

@@ -793,6 +793,7 @@ impl Panel {
         let page = page.min(self.pages() - 1);
         if page != self.page {
             self.page = page;
+            self.about = false;
             self.asking = false;
             if matches!(self.focus, Some(Hit::Tile(_) | Hit::Dot(_) | Hit::Handle(_))) {
                 self.focus = None;
@@ -803,6 +804,8 @@ impl Panel {
     }
 
     fn activate(&mut self, hit: Hit) {
+        // The line about Togl covers the page dots, so it goes with the next click.
+        self.about &= matches!(hit, Hit::About | Hit::Author | Hit::Source | Hit::Home);
         match hit {
             Hit::Edit => {
                 self.edit = !self.edit;
@@ -1404,6 +1407,9 @@ impl Panel {
             c.text(&time, font, Align::Center, Rect { y: mid - 19.0, h: 20.0, ..inside }, text);
             c.text(&place, Font::Text, Align::Center, Rect { y: mid + 1.0, h: 17.0, ..inside }, soft);
         } else if let Some(caption) = item.tile.caption() {
+            // The Recycle Bin says how much is in it: "12 items".
+            let count = state.text.split(',').next().filter(|_| item.tile == Tile::RecycleBin && usable);
+            let caption = count.unwrap_or(caption);
             c.icon(icon, r.x + (r.w - size) / 2.0, top - 8.0, size, text);
             c.text(caption, Font::Text, Align::Center, Rect { y: mid + 7.0, h: 17.0, ..r.grow(-2.0) }, soft);
         } else {

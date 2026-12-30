@@ -9,6 +9,7 @@ use crate::currency::Rates;
 use crate::logic::{self, WifiAction};
 use crate::proto::Request;
 use crate::tiles::{Kind, State, Tile};
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -28,18 +29,19 @@ enum Group {
     Light,
     Device,
     Dnd,
+    Bin,
     Web,
 }
 
 use Group::*;
 
-const GROUPS: [Group; 8] = [Screen, Shell, Radio, Sound, Light, Device, Dnd, Web];
+const GROUPS: [Group; 9] = [Screen, Shell, Radio, Sound, Light, Device, Dnd, Bin, Web];
 
 #[derive(Clone, PartialEq)]
 pub enum Cmd {
     Poll,
     Set(Tile, bool),
-    /// The user has read the warning about shared devices.
+    /// The user has read the question and said yes.
     SetConfirmed(Tile, bool),
     Volume(String, u32),
     Mute(String, bool),
@@ -118,7 +120,7 @@ impl Workers {
     /// Asks for fresh states. The slow groups are asked less often.
     pub fn poll(&self, all: bool) {
         for g in GROUPS {
-            if g != Web && (all || !matches!(g, Light | Device | Dnd)) {
+            if g != Web && (all || !matches!(g, Light | Device | Dnd | Bin)) {
                 self.send(g, Cmd::Poll);
             }
         }
@@ -134,6 +136,7 @@ fn group_of(tile: Tile) -> Option<Group> {
         MuteMic => Sound,
         Camera | MicDevice | SpeakerDevice | Ethernet => Device,
         Tile::Dnd => Group::Dnd,
+        RecycleBin => Bin,
         // These live in the window's own thread.
         Awake | Shutdown | Tint | LanWifi | Currency => return None,
         Clock | Clock2 | Clock3 | Language | Snip | Tile::Note => return None,
@@ -188,6 +191,10 @@ fn read(tile: Tile) -> State {
         Tile::MuteMic => audio::mics(),
         Tile::Camera | Tile::MicDevice | Tile::SpeakerDevice | Tile::Ethernet => devices::state(tile),
         Tile::Dnd => system::dnd(),
+        Tile::RecycleBin => match shell::bin() {
+            Some(bin) => State::new(Kind::Off, bin.text()),
+            None => State::unavailable("Not available"),
+        },
         _ => State::unknown(),
     }
 }
@@ -206,6 +213,8 @@ fn poll(group: Group) {
 fn act(cmd: Cmd) {
     match cmd {
         Cmd::Poll => {}
+        Cmd::Set(Tile::RecycleBin, _) => ask_bin(),
+        Cmd::SetConfirmed(Tile::RecycleBin, _) => empty_bin(),
         Cmd::Set(tile, on) => {
             if let Some(warning) = warning(tile, on) {
                 return tell(Event::Confirm(tile, warning));
@@ -258,6 +267,37 @@ fn set(tile: Tile, on: bool) -> Result<(), String> {
         Tile::Dnd => system::set_dnd(on),
         _ => Ok(()),
     }
+}
+
+thread_local! {
+    /// What the question about the Recycle Bin named. Without it, nothing is
+    /// ever emptied.
+    static ASKED: Cell<Option<logic::Bin>> = const { Cell::new(None) };
+}
+
+fn ask_bin() {
+    ASKED.set(None);
+    match shell::bin() {
+        None => tell(Event::Done(Tile::RecycleBin, Some("Not available".into()))),
+        Some(bin) if bin.items == 0 => tell(Event::Done(Tile::RecycleBin, Some("Already empty".into()))),
+        Some(bin) => {
+            ASKED.set(Some(bin));
+            let text = format!(
+                "Empty the Recycle Bin?\n\n{}, on all drives together. They will be gone for good.",
+                bin.text()
+            );
+            tell(Event::Confirm(Tile::RecycleBin, text));
+        }
+    }
+}
+
+fn empty_bin() {
+    let Some(asked) = ASKED.take() else { return ask_bin() };
+    // Something came in while the question was open: the answer was not about it.
+    if shell::bin().is_none_or(|now| now.has_more_than(&asked)) {
+        return ask_bin();
+    }
+    tell(Event::Done(Tile::RecycleBin, shell::empty_bin().err()));
 }
 
 /// Text to show before a device goes off that is more than its tile says.

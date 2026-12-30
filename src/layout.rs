@@ -217,7 +217,7 @@ impl Layout {
     }
 }
 
-/// The orders of the first two test versions, which saved them even when nobody
+/// The orders of the test versions, which saved them even when nobody
 /// had changed anything.
 fn is_untouched(items: &[Item]) -> bool {
     use Tile::*;
@@ -251,6 +251,12 @@ fn is_untouched(items: &[Item]) -> bool {
     ];
     let first = items.windows(2).all(|w| (w[0].tile as u8) < w[1].tile as u8);
     let second = items.iter().map(|i| i.tile).eq(SECOND);
+    // The third had no Recycle Bin, and a wide energy saver.
+    let small = |t: Tile| t.starts_small() && t != EnergySaver;
+    let third = ALL.into_iter().filter(|t| *t != RecycleBin).map(|tile| Item { tile, wide: !small(tile) });
+    if items.iter().copied().eq(third) {
+        return true;
+    }
     items.len() == SECOND.len() && items.iter().all(|i| i.wide) && (first || second)
 }
 
@@ -271,21 +277,21 @@ mod tests {
         let p = l.place(&g, false);
         assert_eq!((p[9].page, p[9].row, p[9].col), (0, 4, 2));
         assert_eq!((p[10].page, p[10].row, p[10].col), (1, 0, 0));
-        assert_eq!((p[31].page, p[31].row, p[31].col), (2, 4, 2));
+        assert_eq!((p[32].page, p[32].row, p[32].col), (2, 4, 2));
     }
 
     /// Every window from tiny to a whole 4K screen, with several arrangements.
     #[test]
     fn tiles_fit_in_every_window() {
         let mut some_small = Layout::default();
-        for i in (0..32).step_by(3) {
+        for i in (0..ALL.len()).step_by(3) {
             some_small.set_wide(i, false);
         }
         let mut money_last = Layout::default();
         let at = money_last.items.iter().position(|i| i.tile == Tile::Currency).unwrap();
-        money_last.move_item(at, 31);
+        money_last.move_item(at, 32);
         let mut all_small = Layout::default();
-        (0..32).for_each(|i| all_small.set_wide(i, false));
+        (0..ALL.len()).for_each(|i| all_small.set_wide(i, false));
         for l in [Layout::default(), some_small, money_last, all_small] {
             for w in (275..3840).step_by(97) {
                 for h in (254..2160).step_by(61) {
@@ -298,7 +304,7 @@ mod tests {
                         let bottom = TOP + g.rows as f32 * (g.tile_h + GAP) - GAP;
                         assert!(bottom <= g.h - FOOTER + 0.1, "{w} {h} {g:?}");
                         let placed = l.place(&g, card);
-                        assert_eq!(placed.len(), 32);
+                        assert_eq!(placed.len(), ALL.len());
                         let mut used = std::collections::HashSet::new();
                         for (i, p) in placed.iter().enumerate() {
                             assert_eq!(p.index, i);
@@ -339,17 +345,17 @@ mod tests {
         assert_eq!(l.items[3].tile, Tile::Hdr);
         l.move_item(99, 0);
         l.move_item(0, 99);
-        assert_eq!(l.items.len(), 32);
+        assert_eq!(l.items.len(), ALL.len());
     }
 
     /// Drops every tile on every cell, in windows of several sizes.
     #[test]
     fn a_dropped_tile_lands_where_it_was_dropped() {
         for (w, h) in [FIRST_SIZE, (580.0, 480.0), (900.0, 700.0), (300.0, 300.0)] {
-            for from in 0..32 {
+            for from in 0..ALL.len() {
                 // With tiles of one size, a tile lands exactly where it is dropped.
                 let mut start = Layout::default();
-                (0..32).for_each(|i| start.set_wide(i, true));
+                (0..ALL.len()).for_each(|i| start.set_wide(i, true));
                 let g = Grid::fit(w, h, &start, false);
                 for target in start.place(&g, false) {
                     let mut l = start.clone();
@@ -370,7 +376,7 @@ mod tests {
         l.set_wide(4, false);
         assert_eq!(Layout::from_text(&l.to_text()), l);
         let fixed = Layout::from_text("wifi:s,bogus:w,wifi:w,,hdr");
-        assert_eq!(fixed.items.len(), 32);
+        assert_eq!(fixed.items.len(), ALL.len());
         assert_eq!(fixed.items[0], Item { tile: Tile::Wifi, wide: false });
         assert!(ALL.into_iter().all(|t| fixed.items.iter().filter(|i| i.tile == t).count() == 1));
         assert_eq!(Layout::from_text(""), Layout::default());
@@ -387,6 +393,13 @@ mod tests {
                       wifi:w,dnd:w,tint:w,energysaver:w,shutdown:w,currency:w,camera:w,micdevice:w,speakerdevice:w,\
                       extensions:w,desktopicons:w,lanwifi:w,metered:w,ethernet:w,mouseaccel:w,animations:w";
         assert_eq!(Layout::from_text(second), Layout::default());
+        let mut third = Layout::default();
+        third.items.retain(|i| i.tile != Tile::RecycleBin);
+        let saver = third.items.iter().position(|i| i.tile == Tile::EnergySaver).unwrap();
+        third.set_wide(saver, true);
+        assert_eq!(Layout::from_text(&third.to_text()), Layout::default());
+        third.set_wide(0, false);
+        assert_eq!(Layout::from_text(&third.to_text()).items.iter().filter(|i| !i.wide).count(), 6);
         // Somebody's own order stays, and the new tiles join it as a group.
         old.set_wide(3, false);
         old.move_item(9, 0);
@@ -404,6 +417,6 @@ mod tests {
         let p = l.place(&first(&l), false);
         assert_eq!(l.index_at(&p, 0, 0, 3), 1);
         assert_eq!(l.index_at(&p, 1, 0, 0), 10);
-        assert_eq!(l.index_at(&p, 2, 4, 3), 31);
+        assert_eq!(l.index_at(&p, 2, 4, 3), 32);
     }
 }

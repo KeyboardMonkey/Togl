@@ -1,6 +1,7 @@
 //! Taskbar, Explorer and desktop.
 
 use super::util::{reg_delete, reg_first_byte, reg_set_string, reg_string, wide};
+use crate::logic::Bin;
 use crate::tiles::State;
 use std::path::{Component, Path, Prefix};
 use windows::core::{w, Interface, BSTR, PCWSTR};
@@ -265,6 +266,26 @@ pub fn snip() -> Result<(), String> {
         Ok(())
     } else {
         Err("Windows refused".into())
+    }
+}
+
+/// Counts what is in the Recycle Bins of all drives.
+pub fn bin() -> Option<Bin> {
+    let mut info = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(PCWSTR::null(), &mut info).ok()? };
+    Some(Bin { items: info.i64NumItems.try_into().ok()?, bytes: info.i64Size.try_into().ok()? })
+}
+
+/// Deletes for good what is in the Recycle Bins. Only for use after the user
+/// has said yes.
+pub fn empty_bin() -> Result<(), String> {
+    let quiet = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
+    let result = unsafe { SHEmptyRecycleBinW(None, PCWSTR::null(), quiet) };
+    // Windows also reports an error when somebody else was faster.
+    if result.is_ok() || bin().is_some_and(|b| b.items == 0) {
+        Ok(())
+    } else {
+        Err("Not all could be deleted".into())
     }
 }
 

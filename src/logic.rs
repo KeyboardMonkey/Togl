@@ -143,6 +143,52 @@ pub fn version_number(text: &str) -> usize {
     a << 22 | b << 15 | c << 8 | test.map_or(255, |t| part(t).min(254))
 }
 
+/// What is in the Recycle Bin, of all drives together.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Bin {
+    pub items: u64,
+    pub bytes: u64,
+}
+
+impl Bin {
+    /// "Empty", "1 item" or "12 items".
+    pub fn count(&self) -> String {
+        match self.items {
+            0 => "Empty".into(),
+            1 => "1 item".into(),
+            n => format!("{n} items"),
+        }
+    }
+
+    pub fn text(&self) -> String {
+        if self.items == 0 {
+            return self.count();
+        }
+        format!("{}, {}", self.count(), bytes(self.bytes))
+    }
+
+    /// Whether something came in since the user was asked.
+    pub fn has_more_than(&self, asked: &Bin) -> bool {
+        self.items > asked.items || self.bytes > asked.bytes
+    }
+}
+
+fn bytes(n: u64) -> String {
+    let (mut size, mut unit) = (n as f64, "bytes");
+    for next in ["KB", "MB", "GB", "TB"] {
+        // Rounded, 1023.6 KB would read as 1024 KB.
+        if size < 1023.5 {
+            break;
+        }
+        (size, unit) = (size / 1024.0, next);
+    }
+    if unit != "bytes" && size < 9.95 {
+        format!("{size:.1} {unit}")
+    } else {
+        format!("{size:.0} {unit}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +248,19 @@ mod tests {
         let list = ["", "0.9.9", "1.0.0-test3", "1.0.0-test10", "1.0.0", "1.0.1-test1", "1.0.1", "1.2.0", "2.0.0"];
         assert!(list.map(version_number).is_sorted_by(|a, b| a < b));
         assert_eq!(version_number("999.999.999-test999") >> 31, 0);
+    }
+
+    #[test]
+    fn the_recycle_bin_in_words() {
+        let bin = |items, bytes| Bin { items, bytes };
+        assert_eq!(bin(0, 0).text(), "Empty");
+        assert_eq!(bin(1, 0).text(), "1 item, 0 bytes");
+        assert_eq!(bin(12, 1536).text(), "12 items, 1.5 KB");
+        assert_eq!(bin(2, 1024 * 1024 - 1).text(), "2 items, 1.0 MB");
+        assert_eq!(bin(2, 340 << 20).text(), "2 items, 340 MB");
+        assert_eq!(bin(2, 5 << 40).text(), "2 items, 5.0 TB");
+        assert!(bin(3, 5).has_more_than(&bin(2, 9)) && bin(2, 9).has_more_than(&bin(2, 5)));
+        assert!(!bin(2, 5).has_more_than(&bin(2, 5)) && !bin(0, 0).has_more_than(&bin(2, 5)));
     }
 
     #[test]

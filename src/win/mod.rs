@@ -512,6 +512,11 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                         p.workers.poll(false);
                     }
                 });
+                // The taskbar came, went or moved. It must not cover the last line.
+                let taskbar = msg == WM_SETTINGCHANGE && wp.0 as u32 == SPI_SETWORKAREA.0;
+                if taskbar && with(|p| p.visible) == Some(true) && !IsIconic(hwnd).as_bool() {
+                    place(hwnd);
+                }
                 None
             }
             WM_DPICHANGED => {
@@ -628,7 +633,10 @@ fn effects(hwnd: HWND) {
                 }
                 Effect::PickCurrency { from } => pick_currency(hwnd, from),
                 Effect::Confirm(tile, text) => {
+                    let since = std::time::Instant::now();
                     let yes = modal(|| tray::ask(hwnd, &text));
+                    // Nobody reads that fast: the second half of a double-click.
+                    let yes = yes && since.elapsed().as_millis() > unsafe { GetDoubleClickTime() } as u128 + 200;
                     with(|p| p.confirmed(tile, yes));
                 }
                 Effect::PickCity(tile) => pick_city(hwnd, tile),

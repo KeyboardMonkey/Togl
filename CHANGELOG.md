@@ -6,6 +6,7 @@ First version.
 
 - 27 switches on three pages, each with its live status
 - A clock with seconds and two more for other cities, a screenshot tile and a tile for Sticky Notes
+- A tile that shows what is in the Recycle Bin and empties it after a question
 - Brightness for all screens together or one by one
 - Volume and mute for every speaker and microphone
 - Tiles can be moved, made small or wide, and carried to another page
