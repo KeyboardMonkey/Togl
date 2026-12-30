@@ -14,6 +14,18 @@ public static class Win {
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
     [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref Id id, out Rect r);
     [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint p, ref Rect r, uint f);
+    [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref Bar b);
+    struct Bar { public int Size; public IntPtr Window; public uint Message, Edge; public Rect Place; public IntPtr State; }
+    public static void HideTaskbar(bool on) {
+        var b = new Bar { Window = FindWindow("Shell_TrayWnd", null), State = (IntPtr)(on ? 1 : 2) };
+        b.Size = Marshal.SizeOf(b);
+        SHAppBarMessage(10, ref b);
+    }
+    public static int Room() {
+        var r = new Rect();
+        SystemParametersInfo(0x30, 0, ref r, 0);
+        return r.Bottom;
+    }
     public struct Rect { public int Left, Top, Right, Bottom; }
     public struct Id { public int Size; public IntPtr Window; public uint Number; public Guid Guid; }
 }
@@ -237,17 +249,18 @@ Check 'Undo takes the start with Windows back' (-not (Get-ItemProperty $runKey).
 Check 'Undo lets go of the icon' ((Get-ItemProperty $icon.PSPath).IsPromoted -eq 0)
 
 # A taskbar that comes back must not cover the last line.
-$area = New-Object Win+Rect
-[void][Win]::SystemParametersInfo(0x30, 0, [ref]$area, 0)
-$less = $area
-$less.Bottom -= 60
-[void][Win]::SystemParametersInfo(0x2F, 0, [ref]$less, 2)
-Start-Sleep -Seconds 1
+$room = [Win]::Room()
+[Win]::HideTaskbar($true)
+Start-Sleep -Seconds 3
 $q = Place
-"window ends at $($q.Y + $q.H), room ends at $($less.Bottom)"
-Check 'the window makes room for the taskbar' ($q.Y + $q.H -le $less.Bottom)
-[void][Win]::SystemParametersInfo(0x2F, 0, [ref]$area, 2)
-Start-Sleep -Seconds 1
+$more = [Win]::Room()
+"taskbar hidden: window ends at $($q.Y + $q.H), room at $more"
+Check 'the window follows a taskbar that hides' ($more -gt $room -and $q.Y + $q.H -gt $room)
+[Win]::HideTaskbar($false)
+Start-Sleep -Seconds 3
+$q = Place
+"taskbar back: window ends at $($q.Y + $q.H), room at $([Win]::Room())"
+Check 'the window makes room for the taskbar' ([Win]::Room() -eq $room -and $q.Y + $q.H -le $room)
 
 # The tiles that open something, on the second page of a fresh start.
 Click 196 -25
@@ -292,8 +305,10 @@ if ($env:CI) {
     Answer '{ENTER}'
     Check 'Enter keeps what is in it' (-not (Asking) -and (Binned) -eq $start)
     Click 245 410
+    # Windows leaves a question with Yes and No open on Esc.
     Answer '{ESC}'
-    Check 'Esc keeps what is in it' (-not (Asking) -and (Binned) -eq $start)
+    Check 'Esc keeps what is in it' ((Asking) -and (Binned) -eq $start)
+    Answer '{ENTER}'
     # A yes that comes with the click itself.
     $to = Point 245 410
     [void][Win]::SetCursorPos($to[0], $to[1])
