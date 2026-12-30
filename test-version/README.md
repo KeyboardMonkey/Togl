@@ -1,9 +1,14 @@
-# Test version
+# Test versions
 
-`togl-1.0.0-test1.exe` is a test version of Togl. It is not the release. It was built by GitHub Actions run 52691259525 from commit a646665, and it is replaced by `togl-1.0.0.exe` when 1.0.0 is released.
+These files are test versions of Togl. They are not the release, and `togl-1.0.0.exe` replaces them when 1.0.0 is released.
 
-Compare the SHA-256 of your download with the one in `togl-1.0.0-test1.exe.sha256`:
+| File | Built from | GitHub Actions run |
+| --- | --- | --- |
+| `togl-1.0.0-test2.exe` | commit a7ba691 | 52698465957 |
+| `togl-1.0.0-test1.exe` | commit a646665 | 52691259525 |
+
+Compare the SHA-256 of your download with the one in the file of the same name that ends in `.sha256`:
 
 ```powershell
-Get-FileHash togl-1.0.0-test1.exe
+Get-FileHash togl-1.0.0-test2.exe
 ```
