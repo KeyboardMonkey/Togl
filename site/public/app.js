@@ -4,7 +4,9 @@ const root = document.documentElement;
 const $ = (s) => document.querySelector(s);
 const COLS = 4, ROWS = 5;
 
-// key, label, text when on, text when off, on at the start
+// key, label, text when on, text when off, on at the start, kind
+// Kinds: 'admin' needs admin rights, 'never' cannot be used here, 'city' and
+// 'turn' go to the next choice, 'opens' starts a program of Windows in the app.
 const TILES = [
   ['hdr', 'HDR', 'On', 'Off', true],
   ['refresh', 'Refresh rate', '120 Hz', '60 Hz', true],
@@ -16,12 +18,18 @@ const TILES = [
   ['performance', 'Best performance', 'On', 'Off', false],
   ['taskbar', 'Auto-hide taskbar', 'On', 'Off', false],
   ['hidden', 'Hidden files', 'Shown', 'Hidden', false],
+  ['clock', 'Clock', '', '', false, 'opens'],
+  ['language', 'Language', '', '', false, 'turn'],
+  ['clock2', 'Second clock', '', '', false, 'city'],
+  ['clock3', 'Third clock', '', '', false, 'city'],
+  ['snip', 'Screenshot', '', 'Snipping Tool', false, 'opens'],
+  ['note', 'Quick note', '', 'Sticky Notes', false, 'opens'],
   ['wifi', 'Wi-Fi', 'On', 'Off', true],
   ['dnd', 'Do not disturb', 'On', 'Off', false],
   ['tint', 'Night tint', 'On', 'Off', false],
-  ['energysaver', 'Energy saver', '', 'Only on battery', false, 'never'],
-  ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
   ['currency', 'Currency', '', 'Only in the app', false, 'never'],
+  ['shutdown', 'Shutdown timer', 'In 60 min', 'Off', false],
+  ['energysaver', 'Energy saver', '', 'Only on battery', false, 'never'],
   ['camera', 'Camera', 'On', 'Off', true, 'admin'],
   ['micdevice', 'Mic device', 'On', 'Off', true, 'admin'],
   ['speakerdevice', 'Speaker device', 'On', 'Off', true, 'admin'],
@@ -34,7 +42,13 @@ const TILES = [
   ['animations', 'Animations', 'On', 'Off', !matchMedia('(prefers-reduced-motion: reduce)').matches],
 ].map(([key, label, yes, no, on, only]) => ({ key, label, yes, no, on, only, wide: true }));
 
+const SMALL = ['clock2', 'clock3', 'snip', 'note'];
+const CITIES = [['New York', 'America/New_York'], ['Tokyo', 'Asia/Tokyo'], ['London', 'Europe/London'], ['Karachi', 'Asia/Karachi'], ['Berlin', 'Europe/Berlin'], ['Sydney', 'Australia/Sydney']];
+const LANGUAGES = ['English', 'German', 'French'];
+
 const FIRST = [...TILES];
+const firstSizes = () => TILES.forEach((t) => { t.wide = !SMALL.includes(t.key); });
+firstSizes();
 const by = Object.fromEntries(TILES.map((t) => [t.key, t]));
 const grid = $('.tiles'), panel = $('#panel'), editButton = $('.edit');
 let page = 0, editing = false, unlocked = false, drag = null;
@@ -46,14 +60,52 @@ for (const t of TILES) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'tile';
-  b.innerHTML = `${use('t-' + t.key)}<span><b></b><small></small></span><i class="grip"></i>`;
+  b.innerHTML = `${use('t-' + t.key.replace(/\d$/, ''))}<span><b></b><small></small></span><i class="grip"></i>`;
   b.querySelector('b').textContent = t.label;
-  b.addEventListener('click', () => { if (!editing && !locked(t)) set(t, !t.on); });
+  b.addEventListener('click', () => { if (!editing && !locked(t)) press(t); });
   b.addEventListener('keydown', (e) => editKey(e, t));
   b.addEventListener('pointerdown', (e) => grab(e, t));
+  b.classList.toggle('clock', t.key.startsWith('clock'));
+  b.classList.toggle('captioned', t.key === 'snip' || t.key === 'note');
   t.el = b;
   grid.append(b);
 }
+
+by.clock2.at = 0;
+by.clock3.at = 1;
+by.language.at = 0;
+
+function press(t) {
+  if (t.only === 'city' || t.only === 'turn') {
+    const taken = t.only === 'city' ? by[t.key === 'clock2' ? 'clock3' : 'clock2'].at : -1;
+    const count = (t.only === 'city' ? CITIES : LANGUAGES).length;
+    do t.at = (t.at + 1) % count; while (t.at === taken);
+    draw();
+  } else if (t.only === 'opens') {
+    t.note = true;
+    draw();
+    clearTimeout(t.timer);
+    t.timer = setTimeout(() => { t.note = false; draw(); }, 1600);
+  } else set(t, !t.on);
+}
+
+// The two lines of a tile that is no switch.
+function lines(t) {
+  const time = (timeZone) => new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone });
+  if (t.key === 'language') return [t.label, LANGUAGES[t.at]];
+  if (t.only === 'city') return [time(CITIES[t.at][1]), CITIES[t.at][0]];
+  const note = t.wide ? 'Opens in the app' : 'In the app';
+  if (t.key === 'clock') return [time(), t.note ? note : new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })];
+  return [t.label, t.note ? note : t.wide ? t.no : t.key === 'note' ? 'Note' : t.label];
+}
+
+function write(t) {
+  const [top, bottom] = lines(t);
+  t.el.querySelector('b').textContent = top;
+  t.el.querySelector('small').textContent = bottom;
+  if (!editing) t.el.setAttribute('aria-label', t.key.startsWith('clock') ? `${t.label}: ${top}, ${bottom}` : `${t.label}: ${bottom}`);
+}
+setInterval(() => { for (const t of [by.clock, by.clock2, by.clock3]) if (!t.el.hidden) write(t); }, 1000);
 
 // What a tile changes on this page.
 const effects = {
@@ -111,7 +163,9 @@ function draw() {
     el.querySelector('small').textContent = text;
     el.setAttribute('aria-label', editing ? `${t.label}, ${t.wide ? 'wide' : 'small'}` : `${t.label}: ${text}`);
     if (t.key === 'mutemic') el.querySelector('use').setAttribute('href', t.on ? '#t-mutemic' : '#t-micdevice');
-    if (editing || off) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', t.on);
+    const plain = ['opens', 'city', 'turn'].includes(t.only);
+    if (plain) write(t);
+    if (editing || off || plain) el.removeAttribute('aria-pressed'); else el.setAttribute('aria-pressed', t.on);
   }
   $('.unlock').hidden = editing || unlocked || !TILES.some((t) => t.only === 'admin' && t.page === page);
   $('.reset').hidden = !editing;
@@ -220,7 +274,7 @@ for (const [id, run] of [
 // Everything around the panel
 editButton.addEventListener('click', () => edit(!editing));
 $('.unlock').addEventListener('click', () => { unlocked = true; draw(); });
-$('.reset').addEventListener('click', () => { TILES.splice(0, TILES.length, ...FIRST); for (const t of TILES) t.wide = true; page = 0; draw(); });
+$('.reset').addEventListener('click', () => { TILES.splice(0, TILES.length, ...FIRST); firstSizes(); page = 0; draw(); });
 $('.close').addEventListener('click', () => { open(false); tray.focus(); });
 $('.day-night').addEventListener('click', () => set(by.dark, !by.dark.on));
 
