@@ -9,7 +9,8 @@ use windows::Win32::Foundation::{ERROR_SUCCESS, SYSTEMTIME};
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, ENUM_DATE_FORMATS_FLAGS, TIME_FORMAT_FLAGS};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 use windows::Win32::System::Time::{
-    EnumDynamicTimeZoneInformation, SystemTimeToTzSpecificLocalTimeEx, DYNAMIC_TIME_ZONE_INFORMATION,
+    EnumDynamicTimeZoneInformation, GetTimeZoneInformationForYear, SystemTimeToTzSpecificLocalTime,
+    DYNAMIC_TIME_ZONE_INFORMATION, TIME_ZONE_INFORMATION,
 };
 
 thread_local! {
@@ -34,8 +35,12 @@ fn find(zone: &str) -> Option<DYNAMIC_TIME_ZONE_INFORMATION> {
 /// What the clocks in `city` show at the moment `utc`.
 pub fn local(city: &'static City, utc: &SYSTEMTIME) -> Option<SYSTEMTIME> {
     let zone = ZONES.with(|z| *z.borrow_mut().entry(city.zone).or_insert_with(|| find(city.zone)))?;
-    let mut out = SYSTEMTIME::default();
-    unsafe { SystemTimeToTzSpecificLocalTimeEx(Some(&zone), utc, &mut out).ok()? };
+    let (mut year, mut out) = (TIME_ZONE_INFORMATION::default(), SYSTEMTIME::default());
+    unsafe {
+        // The rules for summer time as they are in this year.
+        GetTimeZoneInformationForYear(utc.wYear, Some(&zone), &mut year).ok()?;
+        SystemTimeToTzSpecificLocalTime(Some(&year), utc, &mut out).ok()?;
+    }
     Some(out)
 }
 

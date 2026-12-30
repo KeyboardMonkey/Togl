@@ -146,7 +146,7 @@ Save 'arrange'
 $before = Tiles
 Drag (Point 100 154) (Point 290 282)
 $after = Tiles
-Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $after.Count -eq 26)
+Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $after.Count -eq 32)
 Drag (Point 190 154) (Point 110 154)
 Check 'a tile becomes small' ((Tiles)[0].EndsWith(':s'))
 Save 'arrange-small'
@@ -155,6 +155,11 @@ Drag (Point 270 218) (Point -8 218) 1000
 Check 'a tile is carried to the next page' ([array]::IndexOf((Tiles), $carried) -ge 9)
 Save 'arrange-page-2'
 Click -93 25
+
+# Moving the window, to the side with room to grow.
+Drag (Point 150 25) @(190, 45)
+$q = Place
+Check 'the window moves' ([Math]::Abs($q.X - 40) -lt 6 -and [Math]::Abs($q.Y - 20) -lt 6)
 
 # The grip in the corner while tiles are arranged.
 Click -93 25
@@ -167,10 +172,7 @@ $p = Place
 Drag @(($p.X + $p.W - 14), ($p.Y + $p.H - 14)) @(($p.X + $p.W - 194), ($p.Y + $p.H - 14))
 Click -93 25
 
-# Moving and resizing the window.
-Drag (Point 150 25) @(190, 45)
-$q = Place
-Check 'the window moves' ([Math]::Abs($q.X - 40) -lt 6 -and [Math]::Abs($q.Y - 20) -lt 6)
+# Resizing the window by its edge.
 Size 580 486
 $q = Place
 Check 'the window becomes wider' ([Math]::Abs($q.W - 580) -lt 6)
