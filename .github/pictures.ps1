@@ -34,7 +34,7 @@ function Place {
     @{ X = $r.Left; Y = $r.Top; W = $r.Right - $r.Left; H = $r.Bottom - $r.Top }
 }
 
-function Picture($name, $x, $y, $w, $h) {
+function Picture($name, [int]$x, [int]$y, [int]$w, [int]$h) {
     $picture = New-Object Drawing.Bitmap $w, $h
     $size = New-Object Drawing.Size $w, $h
     [Drawing.Graphics]::FromImage($picture).CopyFromScreen($x, $y, 0, 0, $size)
@@ -53,14 +53,14 @@ function Screen($name) {
 }
 
 # Places are counted from the window's corner, negative ones from the far side.
-function Point($x, $y) {
+function Point([int]$x, [int]$y) {
     $p = Place
     if ($x -lt 0) { $x += $p.W }
     if ($y -lt 0) { $y += $p.H }
     @(($p.X + $x), ($p.Y + $y))
 }
 
-function Click($x, $y) {
+function Click([int]$x, [int]$y) {
     $to = Point $x $y
     [void][Win]::SetCursorPos($to[0], $to[1])
     Start-Sleep -Milliseconds 150
@@ -85,7 +85,7 @@ function Drag($from, $to, $hold = 0) {
     Start-Sleep -Milliseconds 500
 }
 
-function Size($w, $h) {
+function Size([int]$w, [int]$h) {
     $p = Place
     Drag @(($p.X + $p.W - 3), ($p.Y + $p.H - 3)) @(($p.X + $w - 3), ($p.Y + $h - 3))
 }
@@ -145,11 +145,9 @@ Save 'arrange-page-2'
 Click -93 25
 
 # Moving and resizing the window.
-$p = Place
-Drag (Point 150 25) @(40, 40)
-$q = Place
-Check 'the window moves' ([Math]::Abs($q.X - 40 + 150) -lt 6 -or $q.X -lt $p.X)
 Drag (Point 150 25) @(190, 45)
+$q = Place
+Check 'the window moves' ([Math]::Abs($q.X - 40) -lt 6 -and [Math]::Abs($q.Y - 20) -lt 6)
 Size 580 486
 $q = Place
 Check 'the window becomes wider' ([Math]::Abs($q.W - 580) -lt 6)
