@@ -2,7 +2,7 @@
 <h1 align="center">Togl</h1>
 <p align="center">One-click switches for Windows that show their live status.</p>
 
-Togl sits next to the clock. Click its icon and a small panel opens with 26 switches, a brightness bar and a volume bar. Each switch shows how things are right now, also when you changed them somewhere else.
+Togl sits next to the clock. Click its icon and a window opens with 26 switches, a brightness bar and a volume bar. Each switch shows how things are right now, also when you changed them somewhere else.
 
 One exe, no installer, no account, no telemetry. Written in Rust on plain Windows functions, without a web view.
 
@@ -10,7 +10,9 @@ One exe, no installer, no account, no telemetry. Written in Rust on plain Window
 
 1. Download `togl-1.0.0.exe` from this repository.
 2. Start it. Windows may show "Windows protected your PC", because the exe is not signed. Choose **More info**, then **Run anyway**.
-3. Click the Togl icon next to the clock. If you do not see it, it is behind the small arrow; drag it out to keep it visible.
+3. The window opens. From then on, Togl starts with Windows, quietly next to the clock. **Undo** in the last line of the window takes that back.
+
+On Windows 11, Togl also keeps its icon visible next to the clock. Windows has no official way for a program to do that, so Togl sets the switch you find in Settings under "Other system tray icons", for its own icon only and only once. On Windows 10, drag the icon out from behind the small arrow.
 
 Togl needs Windows 10 or Windows 11, 64 bit. To check your download, compare its SHA-256 with the one in `togl-1.0.0.exe.sha256`:
 
@@ -21,12 +23,15 @@ Get-FileHash togl-1.0.0.exe
 ## Use
 
 - **Click a tile** to switch it. Amber means on.
-- **Pencil:** arrange the tiles. Drag a tile to move it, and hold it at the edge to take it to another page. Pull the handle at its right side to make it small or wide.
-- **Pin:** keep the panel open as a small window. Drag it by its title.
+- **Pencil:** arrange the tiles. Drag a tile to move it, and hold it at the edge to take it to another page. Pull the handle at its right side to make it small or wide. The round arrow brings back the first order.
+- **Move** the window by any empty place in it. **Resize** it at its edges: more room gives more columns and fewer pages, and once all tiles are on one page, they grow. Togl remembers place and size.
+- **Cross:** closes the window. Togl stays next to the clock, and a click on its icon opens the window again.
+- **Pin:** keep the window on top of all others.
 - **Mouse wheel** turns the pages, and moves a bar when the pointer is on it.
 - **Small arrow** beside a bar: every screen, or every speaker and microphone, on its own.
 - **Keyboard:** Tab and Enter, left and right for pages and bars, Esc to close. While arranging, Enter changes the size of a tile and Shift with left or right moves it.
-- **Right-click the icon** for "Start with Windows" (off at first), "Reset layout" and "Exit".
+- **Right-click the icon** for "Start with Windows" and "Exit". Only "Exit" ends Togl.
+- **Small i** at the bottom left: version, author, source code and website.
 
 ## The switches
 
@@ -73,6 +78,8 @@ If you use these four switches, keep the exe in a folder that only administrator
 ## Internet
 
 Togl connects to nothing until you turn on the currency switch and confirm. Then it gets one table of rates from [api.frankfurter.dev](https://frankfurter.dev), one successful download a day. After a failed one, it tries again every ten minutes while the panel is open. Your amount and your currencies stay on the PC. Windows itself may check that site's certificate online. Without a connection, Togl uses the last rates and shows their date.
+
+The links behind the small "i" open in your browser when you click them.
 
 ## Good to know
 

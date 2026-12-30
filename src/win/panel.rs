@@ -5,22 +5,21 @@ use super::worker::{Cmd, Event, Workers};
 use super::{audio::Endpoint, brightness::Level, helper, power, store, system};
 use crate::currency::{self, Rates};
 use crate::icons;
-use crate::layout::{Item, Layout, Placed, COLS, ROWS};
+use crate::layout::{Grid, Item, Layout, Placed, FOOTER, GAP, PAD, TOP};
 use crate::logic;
 use crate::tiles::{Kind, State, Tile};
 use std::collections::HashMap;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 
-pub const WIDTH: f32 = 392.0;
-const PAD: f32 = 16.0;
-const INNER: f32 = WIDTH - 2.0 * PAD;
-const GAP: f32 = 8.0;
-const TILE_H: f32 = 56.0;
-const COL_W: f32 = (INNER - 3.0 * GAP) / 4.0;
 const HEADER: f32 = 48.0;
 const BAR_H: f32 = 34.0;
 const SUB_H: f32 = 44.0;
+/// Heights of the converter and of the question before it.
+const MONEY_H: f32 = 104.0;
+const ASK_H: f32 = 120.0;
+const SITE: &str = "https://ishaqzafar.com";
+const HOME: &str = "https://togl.bukhari.dev";
 const HOUR: u64 = 60 * 60 * 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +44,13 @@ pub enum Hit {
     Unlock,
     CurrencyYes,
     CurrencyNo,
+    /// The line about the first start.
+    Fine,
+    Undo,
+    About,
+    Author,
+    Source,
+    Home,
     Amount,
     From,
     Swap,
@@ -62,12 +68,17 @@ pub enum Section {
 /// window. They happen after the panel is done with its own data.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    Place,
     Hide,
-    MoveWindow,
-    PickCurrency { from: bool },
+    /// The pin was switched.
+    OnTop,
+    PickCurrency {
+        from: bool,
+    },
     Confirm(Tile, String),
     ConfirmReset,
+    Open(&'static str),
+    /// Takes back what the first start set.
+    UndoFirstStart,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -102,11 +113,13 @@ struct Timer {
 pub struct Panel {
     pub hwnd: HWND,
     pub workers: Workers,
+    /// Real pixels for one unit of the drawing.
     pub scale: f32,
     pub visible: bool,
-    pub pinned: bool,
-    /// Room on the screen, in logical pixels.
-    pub room: f32,
+    /// The window's size at 100 % scaling, and the scaling of its screen.
+    size: (f32, f32),
+    dpi: f32,
+    grid: Grid,
     pub effects: Vec<Effect>,
     gfx: Option<Gfx>,
     colors: Palette,
@@ -129,6 +142,7 @@ pub struct Panel {
     unlocked: bool,
     unlocking: bool,
     asking: bool,
+    about: bool,
     rates: Rates,
     rates_note: Option<String>,
     rates_tried: Option<u64>,
@@ -136,7 +150,6 @@ pub struct Panel {
     tint: bool,
     timer: Option<Timer>,
     hits: Vec<(Hit, Rect)>,
-    height: f32,
 }
 
 fn now() -> u64 {
@@ -145,13 +158,15 @@ fn now() -> u64 {
 
 impl Panel {
     pub fn new(hwnd: HWND) -> windows::core::Result<Panel> {
+        let (layout, size) = store::get(|s| (s.layout.clone(), s.size));
         let mut p = Panel {
             hwnd,
             workers: Workers::start(hwnd),
             scale: 1.0,
             visible: false,
-            pinned: store::get(|s| s.pinned_at.is_some()),
-            room: 2000.0,
+            size,
+            dpi: 1.0,
+            grid: Grid::fit(size.0, size.1, &layout, false),
             effects: Vec::new(),
             gfx: Some(Gfx::new()?),
             colors: Palette::current(),
@@ -174,6 +189,7 @@ impl Panel {
             unlocked: false,
             unlocking: false,
             asking: false,
+            about: false,
             rates: Rates::default(),
             rates_note: None,
             rates_tried: None,
@@ -181,30 +197,33 @@ impl Panel {
             tint: false,
             timer: None,
             hits: Vec::new(),
-            height: 0.0,
         };
         p.arrange();
         Ok(p)
     }
 
-    pub fn height(&self) -> f32 {
-        self.height
+    /// The window has a new size, in real pixels.
+    pub fn resized(&mut self, w: i32, h: i32, dpi: f32) {
+        self.size = (w as f32 / dpi, h as f32 / dpi);
+        self.dpi = dpi;
+        self.refresh();
     }
 
-    /// Arranges everything for the room on this screen and returns the height.
-    pub fn fit(&mut self) -> f32 {
-        self.arrange();
-        self.height
+    pub fn size(&self) -> (f32, f32) {
+        self.size
+    }
+
+    /// Whether this place moves the window when it is dragged.
+    pub fn is_empty_at(&self, x: f32, y: f32) -> bool {
+        self.hit(x, y).is_none()
+    }
+
+    pub fn over_link(&self) -> bool {
+        matches!(self.hover, Some(Hit::Author | Hit::Source | Hit::Home))
     }
 
     pub fn dark(&self) -> bool {
         self.colors.dark
-    }
-
-    /// A menu, a question or the admin prompt is open, so losing the focus is
-    /// no reason to hide.
-    pub fn busy(&self) -> bool {
-        self.unlocking
     }
 
     // ------------------------------------------------------------ arranging
@@ -213,17 +232,43 @@ impl Panel {
         store::get(|s| s.layout.clone())
     }
 
-    fn tile_rect(&self, p: &Placed, top: f32) -> Rect {
+    /// The converter, or the question before it, needs room.
+    fn card(&self) -> bool {
+        self.asking || store::get(|s| s.currency)
+    }
+
+    fn placed(&self) -> Vec<Placed> {
+        self.layout().place(&self.grid, self.card())
+    }
+
+    fn pages(&self) -> usize {
+        self.placed().last().map_or(1, |p| p.page + 1)
+    }
+
+    fn inner(&self) -> f32 {
+        self.grid.w - 2.0 * PAD
+    }
+
+    fn tile_rect(&self, p: &Placed) -> Rect {
+        let g = &self.grid;
         Rect::new(
-            PAD + p.col as f32 * (COL_W + GAP),
-            top + p.row as f32 * (TILE_H + GAP),
-            COL_W * p.span as f32 + GAP * (p.span - 1) as f32,
-            TILE_H,
+            PAD + p.col as f32 * (g.col_w + GAP),
+            self.grid_top() + p.row as f32 * (g.tile_h + GAP),
+            g.col_w * p.span as f32 + GAP * (p.span - 1) as f32,
+            g.tile_h,
         )
     }
 
+    /// The tiles on this page. An open list of screens or sound devices takes
+    /// the place of the lower ones.
+    fn on_page(&self) -> Vec<(Placed, Rect)> {
+        let end = self.grid.h - FOOTER + 0.5;
+        let here = self.placed().into_iter().filter(|p| p.page == self.page);
+        here.map(|p| (p, self.tile_rect(&p))).filter(|(_, r)| r.y + r.h <= end).collect()
+    }
+
     fn grid_top(&self) -> f32 {
-        HEADER + 2.0 * BAR_H + self.sub_height() + 10.0
+        TOP + self.sub_height()
     }
 
     fn sub_height(&self) -> f32 {
@@ -235,34 +280,32 @@ impl Panel {
         n as f32 * SUB_H + 6.0
     }
 
-    /// With many sound devices on a small screen, the open list takes the place
-    /// of the tiles.
-    fn tiles_hidden(&self) -> bool {
-        let grid = ROWS as f32 * (TILE_H + GAP) + 40.0;
-        self.open.is_some() && self.grid_top() + grid > self.room / 0.85
-    }
-
-    fn has_tile(&self, test: impl Fn(Tile) -> bool) -> bool {
-        self.layout().place().iter().any(|p| p.page == self.page && test(p.tile))
-    }
-
     /// Works out where everything is. Must run after every change.
     fn arrange(&mut self) {
         let layout = self.layout();
-        self.page = self.page.min(layout.pages() - 1);
-        let mut hits: Vec<(Hit, Rect)> = Vec::new();
-        let mut x = WIDTH - PAD - 26.0;
-        let mut button = |hit| {
-            hits.push((hit, Rect::new(x, 11.0, 28.0, 28.0)));
-            x -= 32.0;
-        };
-        if self.pinned {
-            button(Hit::Close);
+        self.grid = Grid::fit(self.size.0, self.size.1, &layout, self.card());
+        let needed = self.grid_top() + FOOTER;
+        if self.open.is_some() && needed > self.grid.h {
+            // Too many devices for this window: everything shrinks for now.
+            let k = needed / self.grid.h;
+            self.grid = Grid { zoom: self.grid.zoom / k, w: self.grid.w * k, h: needed, ..self.grid };
         }
-        button(Hit::Pin);
-        button(Hit::Edit);
-        if self.edit {
-            button(Hit::Reset);
+        self.scale = self.dpi * self.grid.zoom;
+        let placed = self.placed();
+        if self.asking {
+            // The question stays with its tile, also when the tile moves on.
+            self.page = placed.iter().find(|p| p.tile == Tile::Currency).map_or(0, |p| p.page);
+        }
+        let pages = placed.last().map_or(1, |p| p.page + 1);
+        self.page = self.page.min(pages - 1);
+        let (width, inner) = (self.grid.w, self.inner());
+        let mut hits: Vec<(Hit, Rect)> = Vec::new();
+        let mut x = width - PAD - 26.0;
+        for hit in [Hit::Close, Hit::Pin, Hit::Edit, Hit::Reset] {
+            if hit != Hit::Reset || self.edit {
+                hits.push((hit, Rect::new(x, 11.0, 28.0, 28.0)));
+                x -= 32.0;
+            }
         }
         hits.reverse();
 
@@ -276,10 +319,10 @@ impl Panel {
                 hits.push((Hit::Mute(None), Rect::new(PAD - 5.0, y + 3.0, 28.0, 28.0)));
             }
             if self.volume(main).is_some() {
-                hits.push((Hit::Bar(main), Rect::new(PAD + 28.0, y, INNER - 28.0 - 58.0, BAR_H)));
+                hits.push((Hit::Bar(main), Rect::new(PAD + 28.0, y, inner - 28.0 - 58.0, BAR_H)));
             }
             if count > 0 {
-                hits.push((Hit::Expand(section), Rect::new(WIDTH - PAD - 23.0, y + 3.0, 28.0, 28.0)));
+                hits.push((Hit::Expand(section), Rect::new(width - PAD - 23.0, y + 3.0, 28.0, 28.0)));
             }
             y += BAR_H;
             if self.open == Some(section) {
@@ -292,69 +335,78 @@ impl Panel {
                     if section == Section::Sound {
                         hits.push((Hit::Mute(Some(i)), Rect::new(PAD + 9.0, y + 17.0, 26.0, 26.0)));
                     }
-                    hits.push((Hit::Bar(bar), Rect::new(PAD + 42.0, y + 17.0, INNER - 42.0 - 58.0, 26.0)));
+                    hits.push((Hit::Bar(bar), Rect::new(PAD + 42.0, y + 17.0, inner - 42.0 - 58.0, 26.0)));
                     y += SUB_H;
                 }
             }
         }
-        if self.tiles_hidden() {
-            self.height = y + 14.0;
-            self.hits = hits;
-            return;
-        }
 
-        y += 10.0;
-        let mut below = y;
-        for p in layout.place().iter().filter(|p| p.page == self.page) {
-            let r = self.tile_rect(p, y);
-            below = below.max(r.y + r.h);
+        let tiles = self.on_page();
+        for (p, r) in &tiles {
             if self.edit {
                 // Listed first, so the handle wins over the tile under it.
                 hits.push((Hit::Handle(p.index), Rect::new(r.x + r.w - 11.0, r.y + 10.0, 19.0, r.h - 20.0)));
             }
-            hits.push((Hit::Tile(p.index), r));
+            hits.push((Hit::Tile(p.index), *r));
         }
-        let mut end = y + ROWS as f32 * (TILE_H + GAP) - GAP;
-        if !self.edit {
-            if self.has_tile(|t| t == Tile::Currency) && (self.asking || store::get(|s| s.currency)) {
-                let r = Rect::new(PAD, below + 12.0, INNER, if self.asking { 126.0 } else { 104.0 });
-                if self.asking {
-                    let by = r.y + r.h - 40.0;
-                    hits.push((Hit::CurrencyYes, Rect::new(r.x + r.w - 92.0, by, 80.0, 28.0)));
-                    hits.push((Hit::CurrencyNo, Rect::new(r.x + r.w - 180.0, by, 80.0, 28.0)));
-                } else {
-                    let cy = r.y + 12.0;
-                    hits.push((Hit::Amount, Rect::new(r.x + 12.0, cy, 128.0, 30.0)));
-                    hits.push((Hit::From, Rect::new(r.x + 148.0, cy, 76.0, 30.0)));
-                    hits.push((Hit::Swap, Rect::new(r.x + 229.0, cy, 30.0, 30.0)));
-                    hits.push((Hit::To, Rect::new(r.x + 264.0, cy, 84.0, 30.0)));
-                }
-                below = r.y + r.h;
-            }
-            if !self.unlocked && self.has_tile(Tile::needs_admin) {
-                hits.push((Hit::Unlock, Rect::new(PAD + INNER - 140.0, below + 12.0 + 12.0, 128.0, 30.0)));
-                below += 12.0 + 54.0;
-            }
-            end = end.max(below);
-        }
-        let pages = layout.pages();
-        if pages > 1 {
-            let mut dx = WIDTH / 2.0 - (pages as f32 * 20.0) / 2.0;
-            for i in 0..pages {
-                hits.push((Hit::Dot(i), Rect::new(dx, end + 8.0, 20.0, 20.0)));
-                dx += 20.0;
+        let money = tiles.iter().any(|(p, _)| p.tile == Tile::Currency) && self.card() && !self.edit;
+        if money && self.open.is_none() {
+            let below = tiles.iter().map(|(_, r)| r.y + r.h).fold(0.0, f32::max);
+            let r = Rect::new(PAD, below + GAP, self.card_width(), 0.0);
+            if self.asking {
+                let by = r.y + ASK_H - 38.0;
+                hits.push((Hit::CurrencyYes, Rect::new(r.x + r.w - 92.0, by, 80.0, 28.0)));
+                hits.push((Hit::CurrencyNo, Rect::new(r.x + r.w - 180.0, by, 80.0, 28.0)));
+            } else {
+                let cy = r.y + 12.0;
+                hits.push((Hit::Amount, Rect::new(r.x + 12.0, cy, 128.0, 30.0)));
+                hits.push((Hit::From, Rect::new(r.x + 148.0, cy, 76.0, 30.0)));
+                hits.push((Hit::Swap, Rect::new(r.x + 229.0, cy, 30.0, 30.0)));
+                hits.push((Hit::To, Rect::new(r.x + 264.0, cy, 84.0, 30.0)));
             }
         }
-        self.height = end + 36.0;
+        self.arrange_footer(&mut hits, pages, tiles.iter().any(|(p, _)| p.tile.needs_admin()));
         self.hits = hits;
     }
 
-    fn refresh(&mut self) {
-        let before = self.height;
-        self.arrange();
-        if (self.height - before).abs() > 0.5 && self.visible {
-            self.effects.push(Effect::Place);
+    fn card_width(&self) -> f32 {
+        self.inner().min(420.0)
+    }
+
+    /// The last line: the page dots, or the line about the first start, or who
+    /// made Togl.
+    fn arrange_footer(&self, hits: &mut Vec<(Hit, Rect)>, pages: usize, admin: bool) {
+        let right = self.grid.w - PAD;
+        let y = self.grid.h - 39.0;
+        if !store::get(|s| s.welcomed) {
+            hits.push((Hit::Undo, Rect::new(right - 122.0, y, 58.0, 28.0)));
+            hits.push((Hit::Fine, Rect::new(right - 58.0, y, 58.0, 28.0)));
+            return;
         }
+        hits.push((Hit::About, Rect::new(PAD - 5.0, y, 28.0, 28.0)));
+        if self.about {
+            let mut x = PAD + 70.0;
+            for (hit, w) in [(Hit::Author, 84.0), (Hit::Source, 30.0), (Hit::Home, 108.0)] {
+                hits.push((hit, Rect::new(x, y, w, 28.0)));
+                x += w + 4.0;
+            }
+            return;
+        }
+        let half = pages as f32 * 10.0;
+        let mut middle = self.grid.w / 2.0;
+        if admin && !self.unlocked && !self.edit {
+            hits.push((Hit::Unlock, Rect::new(right - 128.0, y, 128.0, 28.0)));
+            middle = middle.min(right - 128.0 - 8.0 - half);
+        }
+        if pages > 1 {
+            for i in 0..pages {
+                hits.push((Hit::Dot(i), Rect::new(middle - half + i as f32 * 20.0, y + 4.0, 20.0, 20.0)));
+            }
+        }
+    }
+
+    fn refresh(&mut self) {
+        self.arrange();
         self.repaint();
     }
 
@@ -535,6 +587,7 @@ impl Panel {
         self.visible = false;
         self.edit = false;
         self.asking = false;
+        self.about = false;
         self.open = None;
         self.drag = Drag::None;
         self.focus = None;
@@ -670,7 +723,7 @@ impl Panel {
     }
 
     fn set_page(&mut self, page: usize) {
-        let page = page.min(self.layout().pages() - 1);
+        let page = page.min(self.pages() - 1);
         if page != self.page {
             self.page = page;
             self.asking = false;
@@ -690,11 +743,8 @@ impl Panel {
             }
             Hit::Reset => self.effects.push(Effect::ConfirmReset),
             Hit::Pin => {
-                self.pinned = !self.pinned;
-                if !self.pinned {
-                    store::change(|s| s.pinned_at = None);
-                }
-                self.effects.push(Effect::Place);
+                store::change(|s| s.on_top = !s.on_top);
+                self.effects.push(Effect::OnTop);
             }
             Hit::Close => self.effects.push(Effect::Hide),
             Hit::Mute(which) => {
@@ -725,6 +775,15 @@ impl Panel {
                 self.ask_rates();
             }
             Hit::CurrencyNo => self.asking = false,
+            Hit::Fine => store::change(|s| s.welcomed = true),
+            Hit::Undo => {
+                store::change(|s| s.welcomed = true);
+                self.effects.push(Effect::UndoFirstStart);
+            }
+            Hit::About => self.about = !self.about,
+            Hit::Author => self.effects.push(Effect::Open(SITE)),
+            Hit::Source => self.effects.push(Effect::Open(env!("CARGO_PKG_REPOSITORY"))),
+            Hit::Home => self.effects.push(Effect::Open(HOME)),
             Hit::From => self.effects.push(Effect::PickCurrency { from: true }),
             Hit::To => self.effects.push(Effect::PickCurrency { from: false }),
             Hit::Swap => store::change(|s| std::mem::swap(&mut s.from, &mut s.to)),
@@ -749,9 +808,7 @@ impl Panel {
             }
             Some(Hit::Handle(index)) => self.drag = Drag::Handle { index, x, moved: false },
             Some(Hit::Tile(index)) if self.edit => self.drag = Drag::Press { index, x, y },
-            Some(_) => {}
-            None if self.pinned && y < HEADER => self.effects.push(Effect::MoveWindow),
-            None => {}
+            _ => {}
         }
         self.repaint();
         self.drag != Drag::None
@@ -778,13 +835,13 @@ impl Panel {
             }
             Drag::Tile { index, dx, dy } => {
                 self.edge_since =
-                    if (18.0..WIDTH - 18.0).contains(&x) { None } else { self.edge_since.or(Some(now())) };
+                    if (18.0..self.grid.w - 18.0).contains(&x) { None } else { self.edge_since.or(Some(now())) };
                 self.drop_at(index, dx, dy);
                 self.repaint();
             }
             Drag::Handle { index, x: x0, .. } => {
                 let Some(item) = self.item(index) else { return };
-                if (x - x0).abs() > 24.0 && item.wide != (x > x0) {
+                if (x - x0).abs() > self.grid.col_w * 0.3 && item.wide != (x > x0) {
                     store::change(|s| s.layout.set_wide(index, x > x0));
                     self.drag = Drag::Handle { index, x, moved: true };
                     self.refresh();
@@ -798,14 +855,14 @@ impl Panel {
     fn drop_at(&mut self, index: usize, dx: f32, dy: f32) {
         let (x, y) = self.pointer;
         let cell = |v: f32, size: f32, max: usize| ((v.max(0.0) / (size + GAP)) as usize).min(max - 1);
-        let row = cell(y - self.grid_top(), TILE_H, ROWS);
-        let col = cell(x - PAD, COL_W, COLS);
-        let layout = self.layout();
-        let own = layout.place().into_iter().find(|p| p.index == index);
+        let row = cell(y - self.grid_top(), self.grid.tile_h, self.grid.rows);
+        let col = cell(x - PAD, self.grid.col_w, self.grid.cols);
+        let placed = self.placed();
+        let own = placed.iter().find(|p| p.index == index);
         if own.is_some_and(|p| p.page == self.page && p.row == row && (p.col..p.col + p.span).contains(&col)) {
             return;
         }
-        let to = layout.index_at(self.page, row, col);
+        let to = self.layout().index_at(&placed, self.page, row, col);
         if to != index {
             store::change(|s| s.layout.move_item(index, to));
             self.drag = Drag::Tile { index: to, dx, dy };
@@ -818,8 +875,8 @@ impl Panel {
     pub fn edge(&mut self) {
         let Drag::Tile { index, dx, dy } = self.drag else { return };
         if self.edge_since.is_some_and(|t| now().saturating_sub(t) > 550) {
-            let page = if self.pointer.0 < WIDTH / 2.0 { self.page.checked_sub(1) } else { Some(self.page + 1) };
-            if let Some(page) = page.filter(|p| *p < self.layout().pages()) {
+            let page = if self.pointer.0 < self.grid.w / 2.0 { self.page.checked_sub(1) } else { Some(self.page + 1) };
+            if let Some(page) = page.filter(|p| *p < self.pages()) {
                 // The next page takes a little longer, to give time to let go.
                 self.edge_since = Some(now() + 450);
                 self.set_page(page);
@@ -869,7 +926,7 @@ impl Panel {
         // The rows count as a whole, so the wheel also works on their icons.
         let bar = self.hits.iter().find(|(h, r)| matches!(h, Hit::Bar(_)) && y >= r.y && y < r.y + r.h).map(|h| h.0);
         match bar {
-            Some(Hit::Bar(bar)) if (0.0..WIDTH).contains(&x) => self.step(bar, if up { 4 } else { -4 }),
+            Some(Hit::Bar(bar)) if (0.0..self.grid.w).contains(&x) => self.step(bar, if up { 4 } else { -4 }),
             _ if up => self.set_page(self.page.saturating_sub(1)),
             _ => self.set_page(self.page + 1),
         }
@@ -921,7 +978,7 @@ impl Panel {
                 if to != index && self.item(to).is_some() {
                     store::change(|s| s.layout.move_item(index, to));
                     self.focus = Some(Hit::Tile(to));
-                    let page = self.layout().place().iter().find(|p| p.index == to).map_or(0, |p| p.page);
+                    let page = self.placed().iter().find(|p| p.index == to).map_or(0, |p| p.page);
                     self.page = page;
                     self.refresh();
                 }
@@ -931,9 +988,10 @@ impl Panel {
     }
 
     pub fn escape(&mut self) {
-        if self.edit || self.asking {
+        if self.edit || self.asking || self.about {
             self.edit = false;
             self.asking = false;
+            self.about = false;
             self.refresh();
         } else {
             self.effects.push(Effect::Hide);
@@ -960,9 +1018,8 @@ impl Panel {
         self.draw_bar(c, Bar::Sound(None), PAD, y, BAR_H);
         y += BAR_H;
         self.draw_sub(c, Section::Sound, y);
-        if !self.tiles_hidden() {
-            self.draw_tiles(c);
-        }
+        self.draw_tiles(c);
+        self.draw_footer(c);
         if self.keyboard {
             if let Some(r) = self.focus.and_then(|f| self.rect(f)) {
                 c.outline(r.grow(3.0), 9.0, 2.0, k.text);
@@ -970,8 +1027,8 @@ impl Panel {
         }
         if let Drag::Tile { index, dx, dy } = self.drag {
             if let Some(item) = self.item(index) {
-                let w = if item.wide { 2.0 * COL_W + GAP } else { COL_W };
-                let r = Rect::new(self.pointer.0 - dx, self.pointer.1 - dy, w, TILE_H);
+                let w = if item.wide { 2.0 * self.grid.col_w + GAP } else { self.grid.col_w };
+                let r = Rect::new(self.pointer.0 - dx, self.pointer.1 - dy, w, self.grid.tile_h);
                 for i in 1..5 {
                     let i = i as f32;
                     c.fill(Rect { y: r.y + 3.0, ..r }.grow(i), 8.0 + i, super::gfx::rgba(0, 0.09));
@@ -993,11 +1050,10 @@ impl Panel {
         };
         let title = match named {
             Some(t) => format!("{}: {}", t.label(), self.line(t)),
-            None if self.edit => "Drag to move, pull to resize".into(),
-            None => "Togl".into(),
+            None => self.hint().unwrap_or(if self.edit { "Drag to move, pull to resize" } else { "Togl" }).into(),
         };
-        let left = self.hits.iter().filter(|h| h.1.y < HEADER - 10.0).map(|h| h.1.x).fold(WIDTH, f32::min);
-        let font = if named.is_some() || self.edit { Font::Strong } else { Font::Title };
+        let left = self.hits.iter().filter(|h| h.1.y < HEADER - 10.0).map(|h| h.1.x).fold(self.grid.w, f32::min);
+        let font = if title != "Togl" { Font::Strong } else { Font::Title };
         c.text(&title, font, Align::Left, Rect::new(PAD + 32.0, 11.0, left - PAD - 38.0, 28.0), k.text);
         for (hit, icon) in [
             (Hit::Reset, icons::RESET),
@@ -1006,7 +1062,7 @@ impl Panel {
             (Hit::Close, icons::CLOSE),
         ] {
             let Some(r) = self.rect(hit) else { continue };
-            let active = hit == Hit::Pin && self.pinned || hit == Hit::Edit && self.edit;
+            let active = hit == Hit::Pin && store::get(|s| s.on_top) || hit == Hit::Edit && self.edit;
             if active {
                 c.fill(r, 6.0, k.on);
             } else if self.hover == Some(hit) {
@@ -1014,6 +1070,20 @@ impl Panel {
             }
             c.icon(icon, r.x + 5.0, r.y + 5.0, 18.0, if active { k.on_text } else { k.soft });
         }
+    }
+
+    /// What a button without a text does.
+    fn hint(&self) -> Option<&'static str> {
+        Some(match self.hover.or(self.focus)? {
+            Hit::Edit if self.edit => "Done",
+            Hit::Edit => "Arrange the tiles",
+            Hit::Reset => "Back to the first order",
+            Hit::Pin => "Keep on top",
+            Hit::Close => "Close to the clock",
+            Hit::About => "About Togl",
+            Hit::Source => "Source code on GitHub",
+            _ => return None,
+        })
     }
 
     fn draw_bar(&self, c: &mut Canvas, bar: Bar, x: f32, y: f32, h: f32) {
@@ -1081,7 +1151,7 @@ impl Panel {
         let mut y = top + 6.0;
         c.fill(Rect::new(PAD, y, 2.0, names.len() as f32 * SUB_H), 1.0, k.on);
         for (i, name) in names.iter().enumerate() {
-            c.text(name, Font::Text, Align::Left, Rect::new(PAD + 14.0, y, INNER - 20.0, 17.0), k.soft);
+            c.text(name, Font::Text, Align::Left, Rect::new(PAD + 14.0, y, self.inner() - 20.0, 17.0), k.soft);
             let bar = if section == Section::Light { Bar::Light(Some(i)) } else { Bar::Sound(Some(i)) };
             self.draw_bar(c, bar, PAD + 14.0, y + 17.0, 26.0);
             y += SUB_H;
@@ -1091,11 +1161,9 @@ impl Panel {
 
     fn draw_tiles(&self, c: &mut Canvas) {
         let k = self.colors;
-        let top = self.grid_top();
         let layout = self.layout();
         let dragged = if let Drag::Tile { index, .. } = self.drag { Some(index) } else { None };
-        for p in layout.place().iter().filter(|p| p.page == self.page) {
-            let r = self.tile_rect(p, top);
+        for (p, r) in self.on_page() {
             if dragged == Some(p.index) {
                 c.dashed(r, 8.0, k.soft);
                 continue;
@@ -1108,13 +1176,41 @@ impl Panel {
             }
         }
         self.draw_currency(c);
-        if let Some(b) = self.rect(Hit::Unlock) {
-            let r = Rect::new(PAD, b.y - 12.0, INNER, 54.0);
-            c.outline(r, 8.0, 1.0, k.line);
-            let text = "Camera, mic, speaker and Ethernet need admin rights.";
-            c.text(text, Font::Para, Align::Left, Rect::new(r.x + 12.0, r.y, r.w - 160.0, r.h), k.text);
-            self.button(c, Hit::Unlock, "Unlock with admin", true);
+    }
+
+    fn draw_footer(&self, c: &mut Canvas) {
+        let k = self.colors;
+        if let Some(b) = self.rect(Hit::Undo) {
+            let text = if super::util::build() >= 22000 {
+                "Togl starts with Windows, and its icon stays visible next to the clock."
+            } else {
+                "Togl starts with Windows. Drag its icon out from behind the small arrow to keep it visible."
+            };
+            c.text(text, Font::Para, Align::Left, Rect::new(PAD, b.y - 4.0, b.x - PAD - 10.0, 36.0), k.text);
+            self.button(c, Hit::Undo, "Undo", false);
+            self.button(c, Hit::Fine, "OK", true);
         }
+        if let Some(r) = self.rect(Hit::About) {
+            if self.about || self.hover == Some(Hit::About) {
+                c.fill(r, 6.0, k.hover);
+            }
+            c.icon(icons::INFO, r.x + 6.0, r.y + 6.0, 16.0, k.soft);
+        }
+        if let Some(r) = self.rect(Hit::Author) {
+            c.text(env!("CARGO_PKG_VERSION"), Font::Text, Align::Left, Rect::new(PAD + 32.0, r.y, 36.0, r.h), k.soft);
+        }
+        for (hit, text) in [(Hit::Author, "Syed Bokhari"), (Hit::Home, "togl.bukhari.dev")] {
+            let Some(r) = self.rect(hit) else { continue };
+            let strong = self.hover == Some(hit);
+            c.text(text, Font::Text, Align::Center, r, if strong { k.text } else { k.soft });
+            let line = Rect::new(r.x + 6.0, r.y + 22.0, r.w - 12.0, 1.0);
+            c.fill(line, 0.0, if strong { k.on } else { k.line });
+        }
+        if let Some(r) = self.rect(Hit::Source) {
+            let ink = if self.hover == Some(Hit::Source) { k.text } else { k.soft };
+            c.icon(icons::COPYLEFT, r.x + 7.0, r.y + 6.0, 16.0, ink);
+        }
+        self.button(c, Hit::Unlock, "Unlock with admin", true);
         for (hit, r) in &self.hits {
             if let Hit::Dot(i) = hit {
                 let active = *i == self.page;
@@ -1140,17 +1236,17 @@ impl Panel {
     fn draw_currency(&self, c: &mut Canvas) {
         let k = self.colors;
         if let Some(b) = self.rect(Hit::CurrencyYes) {
-            let r = Rect::new(PAD, b.y + 40.0 - 126.0, INNER, 126.0);
+            let r = Rect::new(PAD, b.y + 38.0 - ASK_H, self.card_width(), ASK_H);
             c.outline(r, 8.0, 1.0, k.line);
             let text = "Turning this on connects to the internet: Togl gets the rates from api.frankfurter.dev, \
-                        at most once a day, and Windows may check that site's certificate online. \
+                        one download a day, and Windows may check that site's certificate online. \
                         While it is off, Togl connects to nothing.";
-            c.text(text, Font::Para, Align::Left, Rect::new(r.x + 12.0, r.y + 6.0, r.w - 24.0, 76.0), k.text);
+            c.text(text, Font::Para, Align::Left, Rect::new(r.x + 12.0, r.y + 5.0, r.w - 24.0, 74.0), k.text);
             self.button(c, Hit::CurrencyYes, "Turn on", true);
             self.button(c, Hit::CurrencyNo, "Cancel", false);
         }
         let Some(a) = self.rect(Hit::Amount) else { return };
-        let r = Rect::new(PAD, a.y - 12.0, INNER, 104.0);
+        let r = Rect::new(PAD, a.y - 12.0, self.card_width(), MONEY_H);
         c.outline(r, 8.0, 1.0, k.line);
         let (amount, from, to) = store::get(|s| (s.amount.clone(), s.from.clone(), s.to.clone()));
         let typing = self.focus == Some(Hit::Amount);
@@ -1207,14 +1303,17 @@ impl Panel {
             Tile::MuteMic if !on => icons::MIC,
             t => icons::tile(t),
         };
+        // Taller tiles have larger icons.
+        let size = 21.0 + (r.h - 56.0) * 0.35;
+        let (top, mid) = (r.y + (r.h - size) / 2.0, r.y + r.h / 2.0);
         if item.wide {
-            c.icon(icon, r.x + 12.0, r.y + 17.5, 21.0, text);
-            let left = r.x + 44.0;
+            c.icon(icon, r.x + 12.0, top, size, text);
+            let left = r.x + 23.0 + size;
             let w = r.x + r.w - 8.0 - left;
-            c.text(item.tile.label(), Font::Strong, Align::Left, Rect::new(left, r.y + 10.0, w, 18.0), text);
-            c.text(&self.line(item.tile), Font::Text, Align::Left, Rect::new(left, r.y + 28.0, w, 17.0), soft);
+            c.text(item.tile.label(), Font::Strong, Align::Left, Rect::new(left, mid - 18.0, w, 18.0), text);
+            c.text(&self.line(item.tile), Font::Text, Align::Left, Rect::new(left, mid, w, 17.0), soft);
         } else {
-            c.icon(icon, r.x + r.w / 2.0 - 10.5, r.y + 17.5, 21.0, text);
+            c.icon(icon, r.x + (r.w - size) / 2.0, top, size, text);
         }
         c.alpha = 1.0;
     }

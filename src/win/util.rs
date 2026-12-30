@@ -4,8 +4,9 @@ use windows::core::{PCSTR, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegGetValueW, RegSetValueExW, HKEY, KEY_SET_VALUE, REG_DWORD,
-    REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetValueExW, HKEY,
+    KEY_ENUMERATE_SUB_KEYS, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_BINARY,
+    RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
 };
 
 pub fn wide(s: &str) -> Vec<u16> {
@@ -57,6 +58,48 @@ pub fn reg_string(root: HKEY, path: &str, name: &str) -> Option<String> {
         )
     };
     (r == ERROR_SUCCESS).then(|| text(&buf))
+}
+
+/// The first byte of a binary value.
+pub fn reg_first_byte(root: HKEY, path: &str, name: &str) -> Option<u8> {
+    let (p, n) = (wide(path), wide(name));
+    let mut buf = [0u8; 64];
+    let mut len = buf.len() as u32;
+    let r = unsafe {
+        RegGetValueW(
+            root,
+            PCWSTR(p.as_ptr()),
+            PCWSTR(n.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(buf.as_mut_ptr() as _),
+            Some(&mut len),
+        )
+    };
+    (r == ERROR_SUCCESS && len > 0).then_some(buf[0])
+}
+
+/// The names of the keys below a key.
+pub fn reg_keys(root: HKEY, path: &str) -> Vec<String> {
+    let p = wide(path);
+    let mut key = HKEY::default();
+    let mut out = Vec::new();
+    unsafe {
+        if RegOpenKeyExW(root, PCWSTR(p.as_ptr()), None, KEY_ENUMERATE_SUB_KEYS, &mut key) != ERROR_SUCCESS {
+            return out;
+        }
+        loop {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            let name_ptr = Some(windows::core::PWSTR(name.as_mut_ptr()));
+            if RegEnumKeyExW(key, out.len() as u32, name_ptr, &mut len, None, None, None, None) != ERROR_SUCCESS {
+                break;
+            }
+            out.push(text(&name));
+        }
+        let _ = RegCloseKey(key);
+    }
+    out
 }
 
 fn reg_write(

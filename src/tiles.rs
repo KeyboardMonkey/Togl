@@ -33,7 +33,8 @@ pub enum Tile {
 
 use Tile::*;
 
-/// Every tile, in the order of a fresh start.
+/// Every tile, in the order of a fresh start: what most people use most often
+/// comes first.
 pub const ALL: [Tile; 26] = [
     Hdr,
     Refresh,
@@ -45,22 +46,22 @@ pub const ALL: [Tile; 26] = [
     Performance,
     Taskbar,
     Hidden,
+    Wifi,
+    Dnd,
+    Tint,
+    EnergySaver,
+    Shutdown,
+    Currency,
     Camera,
     MicDevice,
     SpeakerDevice,
-    Currency,
-    Wifi,
     Extensions,
     DesktopIcons,
+    LanWifi,
+    Metered,
+    Ethernet,
     MouseAccel,
     Animations,
-    Shutdown,
-    LanWifi,
-    Ethernet,
-    Tint,
-    Metered,
-    EnergySaver,
-    Dnd,
 ];
 
 impl Tile {

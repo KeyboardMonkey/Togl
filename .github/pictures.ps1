@@ -1,4 +1,4 @@
-# Starts Togl, turns its pages and saves a picture of each.
+# Uses Togl with a real mouse, checks what happens and saves pictures.
 param([string]$Exe, [string]$Out)
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -10,26 +10,89 @@ public static class Win {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+    [DllImport("shell32.dll")] public static extern int Shell_NotifyIconGetRect(ref Id id, out Rect r);
     public struct Rect { public int Left, Top, Right, Bottom; }
+    public struct Id { public int Size; public IntPtr Window; public uint Number; public Guid Guid; }
 }
 '@
 
 New-Item -ItemType Directory -Force $Out | Out-Null
+$folder = Resolve-Path $Out
+$settings = Join-Path $env:APPDATA 'Togl\settings.ini'
+$failed = @()
 
-function Save($name) {
-    $r = New-Object Win+Rect
-    [void][Win]::GetWindowRect($window, [ref]$r)
-    $size = New-Object Drawing.Size (($r.Right - $r.Left + 40), ($r.Bottom - $r.Top + 40))
-    $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
-    $canvas = [Drawing.Graphics]::FromImage($picture)
-    $canvas.CopyFromScreen(($r.Left - 20), ($r.Top - 20), 0, 0, $size)
-    $picture.Save((Join-Path (Resolve-Path $Out) "$name.png"))
-    "$name $($r.Left),$($r.Top) $($r.Right - $r.Left) x $($r.Bottom - $r.Top), visible: $([Win]::IsWindowVisible($window))"
+function Check($what, $ok) {
+    "$(if ($ok) { 'ok    ' } else { 'FAILED' }) $what" | Out-Host
+    if (-not $ok) { $script:failed += $what }
 }
 
-function Key($code) {
-    [void][Win]::PostMessage($window, 0x100, [IntPtr]$code, [IntPtr]0)
-    Start-Sleep -Milliseconds 1500
+function Place {
+    $r = New-Object Win+Rect
+    [void][Win]::GetWindowRect($window, [ref]$r)
+    @{ X = $r.Left; Y = $r.Top; W = $r.Right - $r.Left; H = $r.Bottom - $r.Top }
+}
+
+function Picture($name, $x, $y, $w, $h) {
+    $picture = New-Object Drawing.Bitmap $w, $h
+    $size = New-Object Drawing.Size $w, $h
+    [Drawing.Graphics]::FromImage($picture).CopyFromScreen($x, $y, 0, 0, $size)
+    $picture.Save((Join-Path $folder "$name.png"))
+}
+
+function Save($name) {
+    Start-Sleep -Milliseconds 600
+    $p = Place
+    Picture $name ($p.X - 20) ($p.Y - 20) ($p.W + 40) ($p.H + 40)
+}
+
+function Screen($name) {
+    $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    Picture $name 0 0 $s.Width $s.Height
+}
+
+# Places are counted from the window's corner, negative ones from the far side.
+function Point($x, $y) {
+    $p = Place
+    if ($x -lt 0) { $x += $p.W }
+    if ($y -lt 0) { $y += $p.H }
+    @(($p.X + $x), ($p.Y + $y))
+}
+
+function Click($x, $y) {
+    $to = Point $x $y
+    [void][Win]::SetCursorPos($to[0], $to[1])
+    Start-Sleep -Milliseconds 150
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 500
+}
+
+function Drag($from, $to, $hold = 0) {
+    [void][Win]::SetCursorPos($from[0], $from[1])
+    Start-Sleep -Milliseconds 150
+    [Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+    foreach ($i in 1..12) {
+        $x = $from[0] + ($to[0] - $from[0]) * $i / 12
+        $y = $from[1] + ($to[1] - $from[1]) * $i / 12
+        [void][Win]::SetCursorPos([int]$x, [int]$y)
+        [Win]::mouse_event(1, 0, 0, 0, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 30
+    }
+    Start-Sleep -Milliseconds (200 + $hold)
+    [Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+    Start-Sleep -Milliseconds 500
+}
+
+function Size($w, $h) {
+    $p = Place
+    Drag @(($p.X + $p.W - 3), ($p.Y + $p.H - 3)) @(($p.X + $w - 3), ($p.Y + $h - 3))
+}
+
+function Tiles {
+    $line = Get-Content $settings | Where-Object { $_ -like 'layout=*' }
+    @($line.Substring(7).Split(','))
 }
 
 $togl = Start-Process $Exe -ArgumentList '--again' -PassThru
@@ -38,16 +101,88 @@ $window = [Win]::FindWindow('ToglPanel', 'Togl')
 if ($window -eq [IntPtr]::Zero) { "Togl has no window. Exit code: $($togl.ExitCode)"; exit 1 }
 # Shown again, in case another window took the focus.
 [void][Win]::PostMessage($window, 0x8003, [IntPtr]0, [IntPtr]0)
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 2
+
+# The first start.
+$path = (Resolve-Path $Exe).Path
+$run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').Togl
+Check 'starts with Windows, in the background' ($run -eq "`"$path`" --background")
+$icon = Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue |
+    Get-ItemProperty | Where-Object { $_.ExecutablePath -like '*togl.exe' }
+"icon: $($icon.ExecutablePath), visible: $($icon.IsPromoted)"
+Check 'the icon is set to stay visible' ($icon.IsPromoted -eq 1)
+Save 'first-start'
+Screen 'screen'
+Click -45 -25
+
+# Pages, the line about Togl, arranging.
 Save 'page-1'
-Key 0x22
+Click 25 -25
+Save 'about'
+Click 25 -25
+Click 196 -25
 Save 'page-2'
-Key 0x22
+# The button for admin rights moves the dots of the second page to the left.
+[Win]::mouse_event(0x800, 0, 0, -120, [IntPtr]::Zero)
 Save 'page-3'
-$whole = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-$picture = New-Object Drawing.Bitmap $whole.Width, $whole.Height
-[Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $whole.Size)
-$picture.Save((Join-Path (Resolve-Path $Out) 'screen.png'))
-Key 0x1B
-"after Esc, visible: $([Win]::IsWindowVisible($window))"
+[Win]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 300
+[Win]::mouse_event(0x800, 0, 0, 120, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 300
+Click -93 25
+Save 'arrange'
+$before = Tiles
+Drag (Point 100 154) (Point 290 282)
+$after = Tiles
+Check 'a tile moves to where it is dropped' ($after[5] -eq $before[0] -and $after.Count -eq 26)
+Drag (Point 190 154) (Point 110 154)
+Check 'a tile becomes small' ((Tiles)[0].EndsWith(':s'))
+Save 'arrange-small'
+$carried = (Tiles)[4]
+Drag (Point 270 218) (Point -8 218) 1000
+Check 'a tile is carried to the next page' ([array]::IndexOf((Tiles), $carried) -ge 9)
+Save 'arrange-page-2'
+Click -93 25
+
+# Moving and resizing the window.
+$p = Place
+Drag (Point 150 25) @(40, 40)
+$q = Place
+Check 'the window moves' ([Math]::Abs($q.X - 40 + 150) -lt 6 -or $q.X -lt $p.X)
+Drag (Point 150 25) @(190, 45)
+Size 580 486
+$q = Place
+Check 'the window becomes wider' ([Math]::Abs($q.W - 580) -lt 6)
+Save 'wide'
+Size 900 640
+Save 'all-on-one-page'
+Size 300 300
+Save 'small'
+Size 392 486
+
+# Closing and coming back.
+Click -27 25
+Check 'the cross hides the window' (-not [Win]::IsWindowVisible($window))
+Check 'Togl keeps running' (-not $togl.HasExited)
+Screen 'screen-closed'
+$id = New-Object Win+Id
+$id.Size = [Runtime.InteropServices.Marshal]::SizeOf($id)
+$id.Window = $window
+$id.Number = 1
+$r = New-Object Win+Rect
+$found = [Win]::Shell_NotifyIconGetRect([ref]$id, [ref]$r)
+"icon at $($r.Left),$($r.Top) to $($r.Right),$($r.Bottom), result $found"
+[void][Win]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))
+Start-Sleep -Milliseconds 300
+[Win]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero)
+[Win]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
+Start-Sleep -Seconds 1
+Check 'a click on the icon opens the window' ([Win]::IsWindowVisible($window))
+$q = Place
+Check 'the window comes back at its size' ([Math]::Abs($q.W - 392) -lt 6 -and [Math]::Abs($q.H - 486) -lt 6)
+[void][Win]::PostMessage($window, 0x100, [IntPtr]0x1B, [IntPtr]0)
+Start-Sleep -Seconds 1
+Check 'Esc hides the window' (-not [Win]::IsWindowVisible($window))
 $togl | Stop-Process
+Get-Content $settings
+if ($failed) { "$($failed.Count) checks failed"; exit 1 }

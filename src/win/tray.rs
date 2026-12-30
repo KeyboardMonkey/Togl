@@ -1,9 +1,10 @@
 //! The icon next to the clock and its menu.
 
-use super::util::wide;
+use super::util::{reg_dword, reg_keys, reg_set_dword, reg_string, wide};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Controls::{LoadIconMetric, LIM_SMALL};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -49,6 +50,46 @@ pub fn rect(hwnd: HWND) -> Option<RECT> {
         ..Default::default()
     };
     unsafe { Shell_NotifyIconGetRect(&id).ok().filter(|r| r.right > r.left) }
+}
+
+/// Windows 11 keeps one key here for every icon, with the switch that the user
+/// finds in Settings under "Other system tray icons".
+const ICONS: &str = r"Control Panel\NotifyIconSettings";
+
+/// The key of this copy's icon. Windows writes it a moment after the icon
+/// appears. Windows 10 has none.
+fn own_key() -> Option<String> {
+    let exe = std::env::current_exe().ok()?.to_string_lossy().to_lowercase();
+    reg_keys(HKEY_CURRENT_USER, ICONS).into_iter().map(|k| format!("{ICONS}\\{k}")).find(|key| {
+        let path = reg_string(HKEY_CURRENT_USER, key, "ExecutablePath").unwrap_or_default().to_lowercase();
+        // Known folders are written as an id in braces.
+        let rest = path.split_once('}').map_or(path.as_str(), |(_, rest)| rest);
+        !rest.is_empty() && exe.ends_with(rest)
+    })
+}
+
+/// Keeps the icon visible next to the clock, unless the user has already
+/// decided about it. Returns false while Windows does not know the icon yet.
+pub fn keep_visible(hwnd: HWND) -> bool {
+    let Some(key) = own_key() else { return false };
+    if reg_dword(HKEY_CURRENT_USER, &key, "IsPromoted").is_none() && set_visible(&key, true) {
+        // The taskbar reads the switch when an icon arrives.
+        remove(hwnd);
+        add(hwnd);
+    }
+    true
+}
+
+fn set_visible(key: &str, on: bool) -> bool {
+    reg_set_dword(HKEY_CURRENT_USER, key, "IsPromoted", on as u32)
+}
+
+/// Leaves it to Windows again to hide the icon behind the small arrow.
+pub fn let_go(hwnd: HWND) {
+    if own_key().is_some_and(|key| set_visible(&key, false)) {
+        remove(hwnd);
+        add(hwnd);
+    }
 }
 
 /// One line of a popup menu.

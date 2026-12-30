@@ -86,7 +86,7 @@ jobs:
       - name: Switches, helper and rates
         run: cargo test --locked --test windows -- --ignored --test-threads=1 --nocapture
 
-      - name: Pictures of the panel
+      - name: The window with a real mouse, and pictures
         if: always()
         shell: powershell
         run: |

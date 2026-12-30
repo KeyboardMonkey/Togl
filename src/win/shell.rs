@@ -1,8 +1,8 @@
 //! Taskbar, Explorer and desktop.
 
-use super::util::{reg_delete, reg_set_string, reg_string};
+use super::util::{reg_delete, reg_first_byte, reg_set_string, reg_string, wide};
 use crate::tiles::State;
-use windows::core::{w, Interface, BSTR};
+use windows::core::{w, Interface, BSTR, PCWSTR};
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::System::Com::{CoCreateInstance, IServiceProvider, CLSCTX_ALL, CLSCTX_LOCAL_SERVER};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
@@ -162,13 +162,38 @@ fn run_command() -> Option<String> {
     Some(format!("\"{}\" --background", std::env::current_exe().ok()?.display()))
 }
 
+/// Where Windows keeps what the user switched off in Task Manager or Settings.
+const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
 pub fn starts_with_windows() -> bool {
-    reg_string(HKEY_CURRENT_USER, RUN, "Togl").is_some_and(|v| Some(v) == run_command())
+    let switched_off = reg_first_byte(HKEY_CURRENT_USER, APPROVED, "Togl").is_some_and(|b| b & 1 == 1);
+    !switched_off && reg_string(HKEY_CURRENT_USER, RUN, "Togl").is_some_and(|v| Some(v) == run_command())
 }
 
 pub fn set_start_with_windows(on: bool) -> bool {
     match run_command() {
-        Some(cmd) if on => reg_set_string(HKEY_CURRENT_USER, RUN, "Togl", &cmd),
+        Some(cmd) if on => {
+            reg_delete(HKEY_CURRENT_USER, APPROVED, "Togl");
+            reg_set_string(HKEY_CURRENT_USER, RUN, "Togl", &cmd)
+        }
         _ => reg_delete(HKEY_CURRENT_USER, RUN, "Togl"),
+    }
+}
+
+/// After an update or a move, Windows should start the copy the user started
+/// last. Whether it starts one at all stays as it is.
+pub fn follow_this_copy() {
+    if let (Some(old), Some(new)) = (reg_string(HKEY_CURRENT_USER, RUN, "Togl"), run_command()) {
+        if old != new {
+            reg_set_string(HKEY_CURRENT_USER, RUN, "Togl", &new);
+        }
+    }
+}
+
+/// Opens one of Togl's own addresses in the user's browser.
+pub fn open_link(url: &'static str) {
+    let url = wide(url);
+    unsafe {
+        ShellExecuteW(None, w!("open"), PCWSTR(url.as_ptr()), None, None, SW_SHOWNORMAL);
     }
 }

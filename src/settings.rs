@@ -1,6 +1,6 @@
 //! The settings file: `%APPDATA%\Togl\settings.ini`, plain `name=value` lines.
 
-use crate::layout::Layout;
+use crate::layout::{Layout, FIRST_SIZE, SMALLEST};
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -18,8 +18,16 @@ pub struct Settings {
     pub saver_before: Option<u32>,
     /// Power modes before "Best performance", as mains and battery index.
     pub mode_before: Option<(u8, u8)>,
-    /// Where the pinned panel was.
-    pub pinned_at: Option<(i32, i32)>,
+    /// Where the window was: left and top in real pixels.
+    pub at: Option<(i32, i32)>,
+    /// Its size at 100 % scaling.
+    pub size: (f32, f32),
+    pub on_top: bool,
+    /// The first start is over: "Start with Windows" is set, and from then on
+    /// only the user changes it.
+    pub set_up: bool,
+    /// The user has read what the first start did.
+    pub welcomed: bool,
 }
 
 impl Default for Settings {
@@ -34,7 +42,11 @@ impl Default for Settings {
             wifi_owed: false,
             saver_before: None,
             mode_before: None,
-            pinned_at: None,
+            at: None,
+            size: FIRST_SIZE,
+            on_top: false,
+            set_up: false,
+            welcomed: false,
         }
     }
 }
@@ -61,7 +73,15 @@ impl Settings {
                 "wifi_owed" => s.wifi_owed = v == "1",
                 "saver_before" => s.saver_before = v.parse().ok().filter(|p| *p <= 100),
                 "mode_before" => s.mode_before = pair(v).filter(|(a, b): &(u8, u8)| *a < 3 && *b < 3),
-                "pinned_at" => s.pinned_at = pair(v),
+                "at" => s.at = pair(v),
+                "size" => {
+                    let ok =
+                        |(w, h): &(f32, f32)| (SMALLEST.0..20_000.0).contains(w) && (SMALLEST.1..20_000.0).contains(h);
+                    s.size = pair(v).filter(ok).unwrap_or(FIRST_SIZE);
+                }
+                "on_top" => s.on_top = v == "1",
+                "set_up" => s.set_up = v == "1",
+                "welcomed" => s.welcomed = v == "1",
                 _ => {}
             }
         }
@@ -85,9 +105,13 @@ impl Settings {
         if let Some((a, b)) = self.mode_before {
             t += &format!("mode_before={a},{b}\r\n");
         }
-        if let Some((x, y)) = self.pinned_at {
-            t += &format!("pinned_at={x},{y}\r\n");
+        if let Some((x, y)) = self.at {
+            t += &format!("at={x},{y}\r\n");
         }
+        t += &format!(
+            "size={:.1},{:.1}\r\non_top={}\r\nset_up={}\r\nwelcomed={}\r\n",
+            self.size.0, self.size.1, self.on_top as u8, self.set_up as u8, self.welcomed as u8,
+        );
         t
     }
 }
@@ -129,15 +153,23 @@ mod tests {
         s.layout.move_item(3, 9);
         s.saver_before = Some(20);
         s.mode_before = Some((1, 0));
-        s.pinned_at = Some((-300, 40));
+        s.at = Some((-300, 40));
+        s.size = (700.5, 612.0);
+        s.on_top = true;
+        s.set_up = true;
+        s.welcomed = true;
         s.wifi_owed = true;
         assert_eq!(Settings::parse(&s.to_text()), s);
     }
 
     #[test]
     fn damage_falls_back_to_defaults() {
-        let s = Settings::parse("\u{0}\nlayout\namount=abc\nfrom=XXX\nsaver_before=900\nmode_before=7,1\npinned_at=1");
+        let s =
+            Settings::parse("\u{0}\nlayout\namount=abc\nfrom=XXX\nsaver_before=900\nmode_before=7,1\nat=1\nsize=NaN,3");
         assert_eq!(s, Settings::default());
+        for size in ["5,900", "900,5", "inf,900", "900", "1e9,900"] {
+            assert_eq!(Settings::parse(&format!("size={size}")).size, FIRST_SIZE);
+        }
     }
 
     #[test]

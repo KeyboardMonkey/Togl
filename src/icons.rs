@@ -16,9 +16,11 @@ pub const UP: &str = "M7 14l5-5 5 5";
 pub const SWAP: &str = "M7 4v14M4 15l3 3 3-3M17 20V6M14 9l3-3 3 3";
 pub const CLOSE: &str = "M6 6l12 12M18 6L6 18";
 pub const RESET: &str = "M5 12a7 7 0 1 0 2.5-5.4M5 4v4h4";
+pub const INFO: &str = "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M12 11v5M12 8v0.1";
+pub const COPYLEFT: &str = "M20.5 12a8.5 8.5 0 1 1-17 0a8.5 8.5 0 0 1 17 0M9.3 9.2a4 4 0 1 1 0 5.6";
 
-pub const OTHERS: [&str; 13] =
-    [SPEAKER, SPEAKER_MUTED, MIC, MIC_MUTED, SUN, PIN, PENCIL, CHECK, DOWN, UP, SWAP, CLOSE, RESET];
+pub const OTHERS: [&str; 15] =
+    [SPEAKER, SPEAKER_MUTED, MIC, MIC_MUTED, SUN, PIN, PENCIL, CHECK, DOWN, UP, SWAP, CLOSE, RESET, INFO, COPYLEFT];
 
 pub fn tile(t: Tile) -> &'static str {
     match t {

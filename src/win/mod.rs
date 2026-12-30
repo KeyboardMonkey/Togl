@@ -18,7 +18,8 @@ pub mod tray;
 pub mod util;
 pub mod worker;
 
-use panel::{Effect, Panel, WIDTH};
+use crate::layout::SMALLEST;
+use panel::{Effect, Panel};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -34,7 +35,7 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, SetDefaultDllDirec
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::NIN_SELECT;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -50,13 +51,16 @@ const T_POLL: usize = 1;
 const T_SECOND: usize = 2;
 const T_EDGE: usize = 3;
 const T_NETWORK: usize = 4;
+const T_ICON: usize = 5;
 
 thread_local! {
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
     static TICKS: Cell<u32> = const { Cell::new(0) };
     /// A menu or a question is open.
     static MODAL: Cell<bool> = const { Cell::new(false) };
-    static HIDDEN_AT: Cell<u64> = const { Cell::new(0) };
+    /// When another window took over.
+    static LEFT_AT: Cell<u64> = const { Cell::new(0) };
+    static ICON_TRIES: Cell<u32> = const { Cell::new(0) };
     static TASKBAR_CREATED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -119,7 +123,6 @@ unsafe fn start(background: bool) -> windows::core::Result<()> {
     unsafe {
         let module = GetModuleHandleW(None)?;
         let class = WNDCLASSW {
-            style: CS_DROPSHADOW,
             lpfnWndProc: Some(window),
             hInstance: module.into(),
             hCursor: LoadCursorW(None, IDC_ARROW)?,
@@ -131,13 +134,15 @@ unsafe fn start(background: bool) -> windows::core::Result<()> {
             return Err(windows::core::Error::from_thread());
         }
         let hwnd = CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            WS_EX_APPWINDOW,
             CLASS,
             w!("Togl"),
-            WS_POPUP,
+            // The frame gives the window its shadow and its place in Alt+Tab.
+            // Togl draws over all of it.
+            WS_POPUP | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX,
             0,
             0,
-            WIDTH as i32,
+            400,
             400,
             None,
             None,
@@ -150,11 +155,17 @@ unsafe fn start(background: bool) -> windows::core::Result<()> {
         TASKBAR_CREATED.set(RegisterWindowMessageW(w!("TaskbarCreated")));
 
         let panel = Panel::new(hwnd)?;
-        let pinned = panel.pinned;
         PANEL.with(|p| *p.borrow_mut() = Some(panel));
         tray::add(hwnd);
+        SetTimer(Some(hwnd), T_ICON, 1000, None);
+        if !store::get(|s| s.set_up) {
+            shell::set_start_with_windows(true);
+            store::change(|s| s.set_up = true);
+        } else if !background {
+            shell::follow_this_copy();
+        }
         network_changed();
-        if !background || pinned {
+        if !background {
             show(hwnd);
         }
 
@@ -192,6 +203,36 @@ fn point(lp: LPARAM) -> POINT {
 fn logical(p: POINT) -> (f32, f32) {
     let scale = with(|p| p.scale).unwrap_or(1.0);
     (p.x as f32 / scale, p.y as f32 / scale)
+}
+
+/// The part of the window under the pointer: an edge that resizes it, an empty
+/// place that moves it, or a control.
+fn part(hwnd: HWND, screen: POINT) -> u32 {
+    let mut r = RECT::default();
+    unsafe {
+        let _ = GetWindowRect(hwnd, &mut r);
+    }
+    let edge = (6 * unsafe { GetDpiForWindow(hwnd) } / 96) as i32;
+    let (left, right) = (screen.x < r.left + edge, screen.x >= r.right - edge);
+    let (top, bottom) = (screen.y < r.top + edge, screen.y >= r.bottom - edge);
+    match (left, right, top, bottom) {
+        (true, _, true, _) => HTTOPLEFT,
+        (_, true, true, _) => HTTOPRIGHT,
+        (true, _, _, true) => HTBOTTOMLEFT,
+        (_, true, _, true) => HTBOTTOMRIGHT,
+        (true, ..) => HTLEFT,
+        (_, true, ..) => HTRIGHT,
+        (_, _, true, _) => HTTOP,
+        (.., true) => HTBOTTOM,
+        _ => {
+            let (x, y) = logical(POINT { x: screen.x - r.left, y: screen.y - r.top });
+            if with(|p| p.is_empty_at(x, y)) == Some(true) {
+                HTCAPTION
+            } else {
+                HTCLIENT
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn window(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -283,10 +324,42 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                 network_changed();
                 done
             }
-            WM_ACTIVATE if wp.0 & 0xFFFF == WA_INACTIVE as usize => {
-                let keep = MODAL.get() || with(|p| p.pinned || p.busy() || !p.visible).unwrap_or(true);
-                if !keep {
-                    hide(hwnd);
+            WM_ACTIVATE => {
+                if wp.0 & 0xFFFF == WA_INACTIVE as usize {
+                    LEFT_AT.set(GetTickCount64());
+                }
+                None
+            }
+            // The whole window belongs to the panel.
+            WM_NCCALCSIZE => done,
+            // Keeps Windows from drawing its own frame when the focus changes.
+            WM_NCACTIVATE => Some(DefWindowProcW(hwnd, msg, wp, LPARAM(-1))),
+            WM_NCHITTEST => Some(LRESULT(part(hwnd, point(lp)) as isize)),
+            WM_NCMOUSEMOVE => {
+                with(|p| p.mouse_left());
+                None
+            }
+            WM_SETCURSOR if lp.0 as u32 & 0xFFFF == HTCLIENT && with(|p| p.over_link()) == Some(true) => {
+                SetCursor(LoadCursorW(None, IDC_HAND).ok());
+                Some(LRESULT(1))
+            }
+            WM_GETMINMAXINFO => {
+                let dpi = GetDpiForWindow(hwnd) as f32 / 96.0;
+                let info = &mut *(lp.0 as *mut MINMAXINFO);
+                let least = |v: f32| (v * dpi).ceil() as i32;
+                info.ptMinTrackSize = POINT { x: least(SMALLEST.0), y: least(SMALLEST.1) };
+                done
+            }
+            WM_SIZE => {
+                if wp.0 as u32 == SIZE_MINIMIZED {
+                    let _ = KillTimer(Some(hwnd), T_POLL);
+                } else {
+                    let size = point(lp);
+                    let dpi = GetDpiForWindow(hwnd) as f32 / 96.0;
+                    with(|p| p.resized(size.x, size.y, dpi));
+                    if with(|p| p.visible) == Some(true) {
+                        SetTimer(Some(hwnd), T_POLL, 1500, None);
+                    }
                 }
                 done
             }
@@ -303,6 +376,12 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                     }
                     T_EDGE => {
                         with(|p| p.edge());
+                    }
+                    T_ICON => {
+                        ICON_TRIES.set(ICON_TRIES.get() + 1);
+                        if tray::keep_visible(hwnd) || ICON_TRIES.get() > 20 {
+                            let _ = KillTimer(Some(hwnd), T_ICON);
+                        }
                     }
                     T_NETWORK => {
                         let _ = KillTimer(Some(hwnd), T_NETWORK);
@@ -334,7 +413,14 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
                 });
                 None
             }
-            WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            WM_DPICHANGED => {
+                // Windows proposes the same size on the new screen.
+                let r = *(lp.0 as *const RECT);
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, flags);
+                done
+            }
+            WM_DISPLAYCHANGE => {
                 if with(|p| p.visible) == Some(true) {
                     place(hwnd);
                     with(|p| p.workers.poll(true));
@@ -344,8 +430,11 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
             WM_EXITSIZEMOVE => {
                 let mut r = RECT::default();
                 let _ = GetWindowRect(hwnd, &mut r);
-                if with(|p| p.pinned) == Some(true) {
-                    store::change(|s| s.pinned_at = Some((r.left, r.top)));
+                if let Some(size) = with(|p| p.size()) {
+                    store::change(|s| {
+                        s.at = Some((r.left, r.top));
+                        s.size = size;
+                    });
                 }
                 done
             }
@@ -356,12 +445,12 @@ unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESUL
             WM_TRAY => {
                 match lp.0 as u32 & 0xFFFF {
                     NIN_SELECT | NIN_KEYSELECT => {
-                        // The click that closes the panel has already hidden it
-                        // by taking the focus away.
-                        let just_hidden = GetTickCount64() - HIDDEN_AT.get() < 300;
-                        if with(|p| p.visible) == Some(true) {
+                        // The click itself has just taken the focus away from
+                        // a window that was in front.
+                        let in_front = GetForegroundWindow() == hwnd || GetTickCount64() - LEFT_AT.get() < 400;
+                        if with(|p| p.visible) == Some(true) && in_front && !IsIconic(hwnd).as_bool() {
                             hide(hwnd);
-                        } else if !just_hidden {
+                        } else {
                             show(hwnd);
                         }
                     }
@@ -414,12 +503,16 @@ fn effects(hwnd: HWND) {
         }
         for e in list {
             match e {
-                Effect::Place => place(hwnd),
                 Effect::Hide => hide(hwnd),
-                Effect::MoveWindow => unsafe {
-                    let _ = ReleaseCapture();
-                    SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
+                Effect::OnTop => unsafe {
+                    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                    let _ = SetWindowPos(hwnd, Some(level()), 0, 0, 0, 0, flags);
                 },
+                Effect::Open(url) => shell::open_link(url),
+                Effect::UndoFirstStart => {
+                    shell::set_start_with_windows(false);
+                    tray::let_go(hwnd);
+                }
                 Effect::PickCurrency { from } => pick_currency(hwnd, from),
                 Effect::Confirm(tile, text) => {
                     let yes = modal(|| tray::ask(hwnd, &text));
@@ -466,38 +559,14 @@ fn pick_currency(hwnd: HWND, from: bool) {
 
 fn tray_menu(hwnd: HWND, at: POINT) {
     let start = shell::starts_with_windows();
-    let lines = [
-        Line::new(1, "Open Togl"),
-        Line::new(0, ""),
-        Line { checked: start, ..Line::new(2, "Start with Windows") },
-        Line::new(3, "Reset layout"),
-        Line::new(4, "About Togl"),
-        Line::new(0, ""),
-        Line::new(5, "Exit"),
-    ];
+    let lines = [Line { checked: start, ..Line::new(1, "Start with Windows") }, Line::new(0, ""), Line::new(2, "Exit")];
     match modal(|| tray::menu(hwnd, at, &lines)) {
-        1 => show(hwnd),
-        2 => {
+        1 => {
             if !shell::set_start_with_windows(!start) {
                 modal(|| tray::tell(hwnd, "Windows did not allow the change."));
             }
         }
-        3 => {
-            with(|p| p.effects.push(Effect::ConfirmReset));
-        }
-        4 => modal(|| {
-            tray::tell(
-                hwnd,
-                concat!(
-                    "Togl ",
-                    env!("CARGO_PKG_VERSION"),
-                    "\n\nOne-click switches for Windows.\n",
-                    env!("CARGO_PKG_REPOSITORY"),
-                    "\n\nFree and open source under the MIT license."
-                ),
-            )
-        }),
-        5 => exit(hwnd),
+        2 => exit(hwnd),
         _ => {}
     }
 }
@@ -516,7 +585,6 @@ fn hide(hwnd: HWND) {
     with(|p| p.hidden());
     unsafe {
         let _ = KillTimer(Some(hwnd), T_POLL);
-        HIDDEN_AT.set(GetTickCount64());
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
@@ -530,25 +598,28 @@ fn show(hwnd: HWND) {
         }
     }
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
         let _ = SetForegroundWindow(hwnd);
     }
 }
 
-/// Puts the panel next to its tray icon, or where the user pinned it, and fits
-/// it to the screen.
+fn level() -> HWND {
+    if store::get(|s| s.on_top) {
+        HWND_TOPMOST
+    } else {
+        HWND_NOTOPMOST
+    }
+}
+
+/// Puts the window where the user left it, the first time in the corner next to
+/// the clock. A window that no longer fits its screen is moved back onto it.
 fn place(hwnd: HWND) {
-    let Some((pinned, height, dark)) = with(|p| (p.pinned, p.height(), p.dark())) else { return };
-    let saved = store::get(|s| s.pinned_at);
+    let dark = with(|p| p.dark()).unwrap_or(false);
+    let (saved, size) = store::get(|s| (s.at, s.size));
     unsafe {
-        let mut now = RECT::default();
-        let _ = GetWindowRect(hwnd, &mut now);
-        let shown = IsWindowVisible(hwnd).as_bool();
-        let icon = tray::rect(hwnd);
-        let anchor = match (pinned, saved, icon) {
-            (true, Some((x, y)), _) => POINT { x, y },
-            (true, None, _) if shown => POINT { x: now.left, y: now.top },
-            (_, _, Some(r)) => POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 },
+        let anchor = match (saved, tray::rect(hwnd)) {
+            (Some((x, y)), _) => POINT { x, y },
+            (_, Some(r)) => POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 },
             _ => POINT { x: GetSystemMetrics(SM_CXSCREEN) - 1, y: GetSystemMetrics(SM_CYSCREEN) - 1 },
         };
         let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
@@ -558,31 +629,16 @@ fn place(hwnd: HWND) {
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
         let dpi = dx as f32 / 96.0;
         let (work, full) = (info.rcWork, info.rcMonitor);
+        let w = ((size.0 * dpi).round() as i32).min(work.right - work.left);
+        let h = ((size.1 * dpi).round() as i32).min(work.bottom - work.top);
         let margin = (12.0 * dpi) as i32;
-        let room = (work.bottom - work.top - 2 * margin) as f32 / dpi;
-        // On a small screen the whole panel shrinks a little.
-        let height = with(|p| {
-            p.room = room;
-            p.fit()
-        })
-        .unwrap_or(height);
-        let scale = dpi * (room / height).min(1.0);
-        with(|p| p.scale = scale);
-        let (w, h) = ((WIDTH * scale).round() as i32, (height * scale).round() as i32);
-
-        let (x, y) = if pinned && (saved.is_some() || shown) {
-            (anchor.x, anchor.y)
-        } else {
-            let x = if work.left > full.left { work.left + margin } else { work.right - margin - w };
-            let y = if work.top > full.top { work.top + margin } else { work.bottom - margin - h };
-            (x, y)
-        };
-        let x = x.clamp(work.left, (work.right - w).max(work.left));
-        let y = y.clamp(work.top, (work.bottom - h).max(work.top));
-        if pinned && saved.is_none() {
-            store::change(|s| s.pinned_at = Some((x, y)));
-        }
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+        let (x, y) = saved.unwrap_or((
+            if work.left > full.left { work.left + margin } else { work.right - margin - w },
+            if work.top > full.top { work.top + margin } else { work.bottom - margin - h },
+        ));
+        let x = x.clamp(work.left, work.right - w);
+        let y = y.clamp(work.top, work.bottom - h);
+        let _ = SetWindowPos(hwnd, Some(level()), x, y, w, h, SWP_NOACTIVATE | SWP_FRAMECHANGED);
         let dark = BOOL::from(dark);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
         let _ = InvalidateRect(Some(hwnd), None, false);
