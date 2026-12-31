@@ -24,7 +24,7 @@ HDR is in Settings. Hidden files are in Explorer. The camera is in Device Manage
 
 - **You see before you click.** Every tile shows its live status, also when you changed the setting somewhere else. Amber means on.
 - **All screens at once.** HDR and 60 or 120 Hz switch on every screen that has them. Brightness and volume work together or one by one.
-- **Real off switches.** Turn off the camera, microphones, speakers or Ethernet as devices, the way Device Manager does.
+- **Real off switches.** Turn off the camera, microphones, main speaker or Ethernet as devices, the way Device Manager does.
 - **More than switches.** Three clocks with live seconds, a screenshot tile, quick notes, a currency converter and the Recycle Bin.
 - **Small and private.** One exe, written in Rust. No installer, no account, no telemetry. It [connects to nothing](#internet) until you allow the currency converter.
 
