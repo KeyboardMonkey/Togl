@@ -1,40 +1,86 @@
-<p align="center"><img src="assets/togl.svg" width="96" alt=""></p>
+<p align="center"><img src="assets/togl.svg" width="88" alt=""></p>
 <h1 align="center">Togl</h1>
-<p align="center">One-click switches for Windows that show their live status.</p>
+<p align="center"><b>27 Windows settings, one click each.</b><br>A small window next to the clock that shows how every setting is right now, and changes it when you click.</p>
 
-Togl sits next to the clock. Click its icon and a window opens with 27 switches, three clocks, a brightness bar and a volume bar. Each switch shows how things are right now, also when you changed them somewhere else.
+<p align="center">
+  <a href="https://github.com/KeyboardMonkey/Togl/releases/download/1.0.0/togl-1.0.0.exe"><img src="assets/readme/download.webp" height="46" alt="Download for Windows"></a>
+  &nbsp;
+  <a href="https://togl.bukhari.dev"><img src="assets/readme/try.webp" height="46" alt="Try it in your browser"></a>
+</p>
+<p align="center">Windows 10 and 11, 64 bit. One 700 KB file. Free and open source.</p>
 
-One exe, no installer, no account, no telemetry. Written in Rust on plain Windows functions, without a web view.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/hero-dark.webp">
+    <img src="assets/readme/hero-light.webp" width="100%" alt="The three pages of the Togl window with switches such as HDR, Refresh rate, Dark mode and Bluetooth, clocks for three cities, and brightness and volume bars">
+  </picture>
+</p>
+
+HDR is in Settings. Hidden files are in Explorer. The camera is in Device Manager, and pointer precision is in a dialog you open once a year. Togl puts them all in one window, one click away.
+
+**Not sure yet?** [togl.bukhari.dev](https://togl.bukhari.dev) has a working copy of the window. Click the tiles there and nothing on your PC changes.
+
+## Why you will like it
+
+- **You see before you click.** Every tile shows its live status, also when you changed the setting somewhere else. Amber means on.
+- **All screens at once.** HDR and 60 or 120 Hz switch on every screen that has them. Brightness and volume work together or one by one.
+- **Real off switches.** Turn off the camera, microphones, speakers or Ethernet as devices, the way Device Manager does.
+- **More than switches.** Three clocks with live seconds, a screenshot tile, quick notes, a currency converter and the Recycle Bin.
+- **Small and private.** One exe, written in Rust. No installer, no account, no telemetry. It [connects to nothing](#internet) until you allow the currency converter.
+
+### Put your favourites first
+
+Press the pencil, drag the tiles where you want them, and make each one small or wide.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/arrange-dark.webp">
+    <img src="assets/readme/arrange-light.webp" width="400" alt="Arranging the tiles: HDR is being dragged to a new place">
+  </picture>
+</p>
+
+### Make it any size
+
+Keep it tiny in a corner, or pull it large until every tile is on one page. Togl remembers the place and the size.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/readme/sizes-dark.webp">
+    <img src="assets/readme/sizes-light.webp" width="100%" alt="Togl as a small window, a wide window and a large window with every tile on one page">
+  </picture>
+</p>
+
+<p align="center"><sub>The pictures show example settings.</sub></p>
 
 ## Install
 
-1. Download `togl-1.0.0.exe` from this repository.
-2. Start it. Windows may show "Windows protected your PC", because the exe is not signed. Choose **More info**, then **Run anyway**.
-3. The window opens. From then on, Togl starts with Windows, quietly next to the clock. **Undo** in the last line of the window takes that back. Keep the exe in a folder on this PC: a copy on a USB stick, in a network folder or in the folder for temporary files does not add itself.
+1. **[Download togl-1.0.0.exe](https://github.com/KeyboardMonkey/Togl/releases/download/1.0.0/togl-1.0.0.exe)** and put it in a folder on this PC where it can stay. All versions are on the [releases page](https://github.com/KeyboardMonkey/Togl/releases).
+2. Start it. Windows may show "Windows protected your PC", because the exe is not signed yet. Choose **More info**, then **Run anyway**.
+3. The window opens. From then on, Togl starts with Windows, quietly next to the clock. **Undo** in the last line of the window takes that back.
 
-On Windows 11, Togl also keeps its icon visible next to the clock. Windows has no official way for a program to do that, so Togl sets the switch you find in Settings under "Other system tray icons", for its own icon only and only once. On Windows 10, drag the icon out from behind the small arrow.
+<details>
+<summary><b>Check your download</b></summary>
+<br>
 
-Togl needs Windows 10 or Windows 11, 64 bit. To check your download, compare its SHA-256 with the one in `togl-1.0.0.exe.sha256`:
+Run this in PowerShell, in the folder with the download:
 
 ```powershell
 Get-FileHash togl-1.0.0.exe
 ```
 
-## Use
+It must show this SHA-256 value, which is also in `togl-1.0.0.exe.sha256`:
 
-- **Click a tile** to switch it. Amber means on.
-- **Pencil:** arrange the tiles. Drag a tile to move it, and hold it at the edge to take it to another page. Pull the handle at its right side to make it small or wide. The round arrow brings back the first order.
-- **Move** the window by any empty place in it. **Resize** it at its edges, also while you arrange the tiles: more room gives more columns and fewer pages, and once all tiles are on one page, they grow. Togl remembers place and size.
-- **Cross:** closes the window. Togl stays next to the clock, and a click on its icon opens the window again.
-- **Pin:** keep the window on top of all others.
-- **Mouse wheel** turns the pages, and moves a bar when the pointer is on it.
-- **Small arrow** beside a bar: every screen, or every speaker and microphone, on its own.
-- **Keyboard:** Tab and Enter, left and right for pages and bars, Esc to close. While arranging, Enter changes the size of a tile and Shift with left or right moves it.
-- **New version:** just start it. It ends the old one, takes its place and keeps your settings. Point at the icon to see which version is running.
-- **Right-click the icon** for "Start with Windows" and "Exit". Only "Exit" ends Togl.
-- **Small i** at the bottom left: version, author, source code and website.
+```
+8f21ae84a71a0bcb5848d216bdd441ecef66236c495830576e1f0cc408eb1bfc
+```
 
-## The switches
+</details>
+
+A copy on a USB stick, in a network folder or in the folder for temporary files does not add itself to the start of Windows.
+
+On Windows 11, Togl also keeps its icon visible next to the clock. Windows has no official way for a program to do that, so Togl sets the switch you find in Settings under "Other system tray icons", for its own icon only and only once. On Windows 10, drag the icon out from behind the small arrow.
+
+## All switches
 
 | Switch | What it does |
 | --- | --- |
@@ -72,6 +118,20 @@ Five more kinds of tiles do or show something:
 | Recycle Bin | Shows how many items are in it and their size, for all drives together. A click asks whether to empty it. What is emptied is gone for good |
 
 If something is missing on your PC, its tile is grey and says why.
+
+## Use
+
+- **Click a tile** to switch it. Amber means on.
+- **Pencil:** arrange the tiles. Drag a tile to move it, and hold it at the edge to take it to another page. Pull the handle at its right side to make it small or wide. The round arrow brings back the first order.
+- **Move** the window by any empty place in it. **Resize** it at its edges, also while you arrange the tiles: more room gives more columns and fewer pages, and once all tiles are on one page, they grow. Togl remembers place and size.
+- **Cross:** closes the window. Togl stays next to the clock, and a click on its icon opens the window again.
+- **Pin:** keep the window on top of all others.
+- **Mouse wheel** turns the pages, and moves a bar when the pointer is on it.
+- **Small arrow** beside a bar: every screen, or every speaker and microphone, on its own.
+- **Keyboard:** Tab and Enter, left and right for pages and bars, Esc to close. While arranging, Enter changes the size of a tile and Shift with left or right moves it.
+- **New version:** just start it. It ends the old one, takes its place and keeps your settings. Point at the icon to see which version is running.
+- **Right-click the icon** for "Start with Windows" and "Exit". Only "Exit" ends Togl.
+- **Small i** at the bottom left: version, author, source code and website.
 
 ## Admin rights
 
@@ -131,3 +191,5 @@ cargo test --test windows -- --ignored --test-threads=1 --nocapture
 ## License
 
 [MIT](LICENSE). Exchange rates by [Frankfurter](https://frankfurter.dev).
+
+Made by [Syed Bokhari](https://ishaqzafar.com). Website: [togl.bukhari.dev](https://togl.bukhari.dev)
